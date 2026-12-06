@@ -1,0 +1,1446 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Luckfox Vision AI · Face Recognition</title>
+    <style>
+        :root {
+            --bg: #090d16;
+            --card: rgba(17, 24, 39, 0.9);
+            --card-solid: #111827;
+            --surface: #0b101b;
+            --border: rgba(148, 163, 184, 0.14);
+            --border-strong: rgba(148, 163, 184, 0.25);
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --emerald: #22c55e;
+            --emerald-soft: rgba(34, 197, 94, 0.14);
+            --crimson: #ef4444;
+            --crimson-soft: rgba(239, 68, 68, 0.16);
+            --amber: #f59e0b;
+            --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+            --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 18px 16px 28px;
+            min-height: 100vh;
+            background:
+                radial-gradient(900px 420px at 12% -8%, rgba(56, 189, 248, 0.12), transparent 60%),
+                radial-gradient(700px 360px at 92% 4%, rgba(34, 197, 94, 0.08), transparent 55%),
+                var(--bg);
+            color: var(--text);
+            font-family: var(--sans);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.24);
+            border-radius: 99px;
+        }
+
+        .wrap {
+            max-width: 1100px;
+            margin: 0 auto;
+        }
+
+        /* Header */
+        .topbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+        }
+
+        .brand-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            display: grid;
+            place-items: center;
+            background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(34, 197, 94, 0.2));
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            color: var(--accent);
+            flex-shrink: 0;
+        }
+
+        .brand h1 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+
+        .brand p {
+            margin: 2px 0 0;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .topbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--muted);
+        }
+
+        .pill b {
+            font-family: var(--mono);
+            color: var(--text);
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--amber);
+            box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.6);
+            transition: background 0.18s ease;
+        }
+
+        .dot.ok {
+            background: var(--emerald);
+            animation: pulseDot 2s infinite;
+        }
+
+        .dot.err {
+            background: var(--crimson);
+        }
+
+        @keyframes pulseDot {
+            0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
+            70% { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+        }
+
+        /* Buttons */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            padding: 7px 12px;
+            font-family: var(--sans);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            color: #fff;
+            background: #2563eb;
+            transition: transform 0.12s ease, filter 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+            white-space: nowrap;
+        }
+
+        .btn:hover:not(:disabled) {
+            filter: brightness(1.1);
+        }
+
+        .btn:active:not(:disabled) {
+            transform: translateY(1px);
+        }
+
+        .btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .btn.ghost {
+            background: var(--card);
+            border-color: var(--border-strong);
+            color: var(--text);
+        }
+
+        .btn.ghost.off {
+            color: var(--muted);
+            border-color: var(--border);
+        }
+
+        .btn.green {
+            background: #16a34a;
+        }
+
+        .btn.red {
+            background: rgba(220, 38, 38, 0.16);
+            border-color: rgba(239, 68, 68, 0.35);
+            color: #fca5a5;
+        }
+
+        .btn.red:hover:not(:disabled) {
+            background: #dc2626;
+            color: #fff;
+        }
+
+        .btn.sm {
+            padding: 4px 9px;
+            font-size: 11px;
+            border-radius: 6px;
+        }
+
+        /* KPI Strip */
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        @media (max-width: 860px) {
+            .kpi-strip {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 480px) {
+            .kpi-strip {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        .kpi {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 9px 12px;
+            backdrop-filter: blur(8px);
+        }
+
+        .kpi-label {
+            font-size: 11px;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: 3px;
+        }
+
+        .kpi-val {
+            font-family: var(--mono);
+            font-variant-numeric: tabular-nums;
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--text);
+        }
+
+        .kpi-val small {
+            font-size: 11px;
+            font-weight: 500;
+            color: var(--muted);
+        }
+
+        .kpi-val.accent {
+            color: var(--accent);
+        }
+
+        .kpi-val.good {
+            color: #4ade80;
+        }
+
+        /* Security Banner */
+        .alert-banner {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            margin-bottom: 14px;
+            font-size: 13px;
+            font-weight: 600;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--muted);
+            transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+        }
+
+        .alert-banner.safe {
+            background: var(--emerald-soft);
+            border-color: rgba(34, 197, 94, 0.45);
+            color: #86efac;
+        }
+
+        .alert-banner.stranger {
+            background: var(--crimson-soft);
+            border-color: rgba(239, 68, 68, 0.65);
+            color: #fecaca;
+            animation: alertPulse 1.5s infinite;
+        }
+
+        @keyframes alertPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.25); }
+            50% { box-shadow: 0 0 0 5px rgba(239, 68, 68, 0); }
+        }
+
+        /* Main Grid */
+        .layout {
+            display: grid;
+            grid-template-columns: minmax(0, 620px) minmax(0, 1fr);
+            gap: 14px;
+            align-items: start;
+        }
+
+        .layout > div {
+            min-width: 0;
+        }
+
+        @media (max-width: 880px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 13px 14px;
+            margin-bottom: 12px;
+            backdrop-filter: blur(8px);
+        }
+
+        .card:last-child {
+            margin-bottom: 0;
+        }
+
+        .card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .card-head h3 {
+            margin: 0;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--text);
+            letter-spacing: 0.01em;
+        }
+
+        /* Video Viewport */
+        .video-card {
+            padding: 10px;
+        }
+
+        .stage {
+            position: relative;
+            display: block;
+            width: 100%;
+            max-width: 620px;
+            max-height: 465px;
+            aspect-ratio: 4 / 3;
+            background:
+                radial-gradient(circle at 50% 50%, #111827 0%, #05070c 100%);
+            border: 1px solid var(--border-strong);
+            border-radius: 9px;
+            overflow: hidden;
+        }
+
+        .stage-badge {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 3;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 9px;
+            border-radius: 999px;
+            background: rgba(9, 13, 22, 0.72);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            font-size: 11px;
+            font-weight: 600;
+            color: #e2e8f0;
+            backdrop-filter: blur(6px);
+            pointer-events: none;
+        }
+
+        .stage-badge .live-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--crimson);
+        }
+
+        .stage-badge.paused .live-dot {
+            background: var(--muted);
+        }
+
+        .stage img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+
+        .stage canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* Collapsible JSON Drawer */
+        details.json-drawer {
+            margin-top: 10px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        details.json-drawer summary {
+            padding: 8px 11px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--muted);
+            cursor: pointer;
+            user-select: none;
+            list-style: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        details.json-drawer summary::-webkit-details-marker {
+            display: none;
+        }
+
+        details.json-drawer summary:hover {
+            color: var(--text);
+        }
+
+        details.json-drawer[open] summary {
+            border-bottom: 1px solid var(--border);
+            color: var(--text);
+        }
+
+        pre {
+            margin: 0;
+            padding: 10px 11px;
+            overflow: auto;
+            max-width: 100%;
+            max-height: 150px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            font-family: var(--mono);
+            font-size: 11px;
+            line-height: 1.45;
+            color: #fde68a;
+            background: #070a11;
+        }
+
+        /* Form & Controls */
+        .row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            min-width: 0;
+            background: var(--surface);
+            color: var(--text);
+            border: 1px solid var(--border-strong);
+            border-radius: 8px;
+            padding: 8px 11px;
+            font-family: var(--sans);
+            font-size: 13px;
+            outline: none;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+
+        input[type="text"]:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+        }
+
+        input[type="range"] {
+            width: 100%;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+
+        .range-scale {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--muted);
+            margin-top: 3px;
+        }
+
+        .hint {
+            margin: 8px 0 0;
+            font-size: 11.5px;
+            color: var(--muted);
+            line-height: 1.45;
+        }
+
+        .msg {
+            margin-top: 8px;
+            font-size: 12px;
+            min-height: 16px;
+            color: var(--accent);
+            font-weight: 500;
+        }
+
+        .msg.err {
+            color: #fca5a5;
+        }
+
+        .msg.ok {
+            color: #86efac;
+        }
+
+        .thresh-pill {
+            font-family: var(--mono);
+            font-variant-numeric: tabular-nums;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--accent);
+            background: rgba(56, 189, 248, 0.12);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+
+        /* Registered People List */
+        .people-list {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            max-height: 210px;
+            overflow: auto;
+        }
+
+        .person-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 7px 9px;
+            font-size: 12px;
+        }
+
+        .person-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .avatar {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: #fff;
+            flex-shrink: 0;
+            text-transform: uppercase;
+        }
+
+        .person-info {
+            min-width: 0;
+        }
+
+        .person-name {
+            display: block;
+            color: var(--text);
+            font-weight: 600;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .person-sub {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 1px;
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        .badge {
+            background: rgba(56, 189, 248, 0.14);
+            color: #7dd3fc;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-family: var(--mono);
+            font-size: 10.5px;
+            white-space: nowrap;
+        }
+
+        /* Stranger Card */
+        .stranger-box {
+            display: flex;
+            gap: 10px;
+            align-items: stretch;
+        }
+
+        .stranger-thumb {
+            position: relative;
+            width: 136px;
+            height: 102px;
+            border-radius: 8px;
+            border: 1px solid var(--border-strong);
+            background: var(--surface);
+            overflow: hidden;
+            flex-shrink: 0;
+            display: grid;
+            place-items: center;
+        }
+
+        .stranger-placeholder {
+            font-size: 11px;
+            color: var(--muted);
+            text-align: center;
+            padding: 8px;
+        }
+
+        .stranger-thumb img {
+            display: none;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .alert-list {
+            flex: 1;
+            min-width: 0;
+            font-size: 11.5px;
+            color: #cbd5e1;
+            max-height: 102px;
+            overflow: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .alert-row {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--crimson);
+            padding: 5px 8px;
+            border-radius: 6px;
+            font-family: var(--mono);
+            font-size: 11px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-icon" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                        <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                        <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                        <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                        <circle cx="12" cy="10" r="3" />
+                        <path d="M8 17a4 4 0 0 1 8 0" />
+                    </svg>
+                </div>
+                <div>
+                    <h1>Luckfox Vision AI</h1>
+                    <p>RV1106G3 1 TOPS NPU · RetinaFace + MobileFaceNet</p>
+                </div>
+            </div>
+            <div class="topbar-actions">
+                <div class="pill">Mode <b id="mode">-</b></div>
+                <div class="pill">
+                    <span id="connDot" class="dot"></span>
+                    SSE <b id="conn">...</b>
+                </div>
+                <button id="toggleVid" class="btn ghost" type="button">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="23 7 16 12 23 17 23 7" />
+                        <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                    </svg>
+                    <span id="toggleVidText">Tắt Video Preview</span>
+                </button>
+            </div>
+        </header>
+
+        <section class="kpi-strip">
+            <div class="kpi">
+                <div class="kpi-label">FPS Thực</div>
+                <div class="kpi-val good"><span id="fps">0.0</span></div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">NPU Cap</div>
+                <div class="kpi-val accent"><span id="cap">0.0</span> <small>FPS</small></div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Total</div>
+                <div class="kpi-val"><span id="tot">0.0</span> <small>ms</small></div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Det / Rec</div>
+                <div class="kpi-val"><span id="det">0.0</span> / <span id="rec">0.0</span> <small>ms</small></div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Khuôn mặt</div>
+                <div class="kpi-val"><span id="fc">0</span></div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Đã lưu</div>
+                <div class="kpi-val"><span id="dbCountStat">0</span> <small>người</small></div>
+            </div>
+        </section>
+
+        <div id="alertBanner" class="alert-banner">
+            <span id="bannerIcon" aria-hidden="true"></span>
+            <span id="bannerText">Đang chờ dữ liệu NPU...</span>
+        </div>
+
+        <div class="layout">
+            <div>
+                <div class="card video-card">
+                    <div id="stage" class="stage">
+                        <div id="stageBadge" class="stage-badge">
+                            <span class="live-dot"></span>
+                            <span id="stageBadgeText">LIVE STREAM</span>
+                        </div>
+                        <img id="vid" src="/stream" alt="Live NPU Stream" />
+                        <canvas id="ov"></canvas>
+                    </div>
+
+                    <details class="json-drawer">
+                        <summary>
+                            <span>Raw NPU Output (JSON)</span>
+                            <span style="font-family:var(--mono);font-size:11px">Seq #<span id="seqNum">0</span></span>
+                        </summary>
+                        <pre id="out">Loading...</pre>
+                    </details>
+                </div>
+
+                <div class="card" style="margin-top:14px;">
+                    <div class="card-head">
+                        <h3>Trợ lý Hỏi Đáp AI (Xác thực khuôn mặt · Mic + Loa 8Ω 1W)</h3>
+                        <span id="aiStagePill" class="thresh-pill">Sẵn sàng</span>
+                    </div>
+                    <div id="aiVerifyBar" style="margin-bottom:10px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:600;background:#1e293b;color:#cbd5e1;border:1px solid #334155;">
+                        🔒 Đang kiểm tra trạng thái xác thực khuôn mặt...
+                    </div>
+                    <div class="row" style="gap:8px;flex-wrap:wrap;">
+                        <button id="aiListenBtn" class="btn green" type="button" style="flex:1;min-width:160px;">🎙️ Nói &amp; Hỏi AI (4s)</button>
+                        <button id="aiFaceLockBtn" class="btn ghost sm" type="button">🔐 Khóa mặt: BẬT</button>
+                        <button id="aiGreetBtn" class="btn ghost sm" type="button">🔔 Tự chào: BẬT</button>
+                        <button id="aiTestSpkBtn" class="btn ghost sm" type="button">🔊 Test Loa</button>
+                        <button id="aiTestMicBtn" class="btn ghost sm" type="button">🎤 Test Mic→Loa</button>
+                    </div>
+                    <div class="row" style="margin-top:8px;align-items:center;">
+                        <input id="aiPrompt" type="text" placeholder="Hoặc gõ câu hỏi hỏi đáp nhanh..." />
+                        <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:#94a3b8;white-space:nowrap;cursor:pointer;">
+                            <input id="aiWithImg" type="checkbox" style="width:auto;margin:0;" />
+                            📷 Kèm ảnh
+                        </label>
+                        <button id="aiAskBtn" class="btn" type="button">Hỏi &amp; Đọc</button>
+                        <button id="aiClearHistBtn" class="btn ghost sm" type="button" title="Xóa lịch sử hội thoại">🧹</button>
+                    </div>
+                    <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;">
+                        <span style="font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.6px;">Nhật ký hội thoại liên tục</span>
+                        <button id="aiReplayMicBtn" class="btn ghost sm" type="button" style="display:none;">▶️ Nghe lại mic</button>
+                    </div>
+                    <div id="aiChatLog" style="margin-top:6px;padding:10px;border-radius:8px;background:var(--surface);border:1px solid var(--border);font-size:13px;line-height:1.45;min-height:80px;max-height:290px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;color:#e2e8f0;">
+                        <span style="color:#64748b;">Chưa có hội thoại. Đưa khuôn mặt đã đăng ký vào camera rồi bấm "Nói &amp; Hỏi AI" hoặc gõ câu hỏi.</span>
+                    </div>
+                    <div id="aiErrMsg" class="msg err" style="margin-top:6px;"></div>
+                    <details style="margin-top:10px;">
+                        <summary style="cursor:pointer;font-size:12px;color:#94a3b8;">⚙️ Cài đặt Gemini API Key &amp; Âm thanh (<span id="aiKeyState">Chưa có key</span>)</summary>
+                        <div class="row" style="margin-top:8px;">
+                            <input id="aiKeyInput" type="password" placeholder="Dán Gemini API Key (AIza...)..." />
+                            <input id="aiSecInput" type="number" min="2" max="10" value="4" style="width:68px;" title="Số giây thu âm" />
+                            <button id="aiSaveKeyBtn" class="btn green sm" type="button">Lưu</button>
+                        </div>
+                        <p class="hint" style="margin-top:6px;">Lấy API Key miễn phí tại aistudio.google.com. Key được lưu trên Luckfox (/root/npu_rt/ai_config.json).</p>
+                    </details>
+                </div>
+            </div>
+
+            <div>
+                <div class="card">
+                    <div class="card-head">
+                        <h3>Đăng ký khuôn mặt</h3>
+                    </div>
+                    <div class="row">
+                        <input id="regName" type="text" maxlength="32" placeholder="Nhập tên (vd: Phong)" />
+                        <button id="regBtn" class="btn green" type="button">Đăng ký</button>
+                    </div>
+                    <p class="hint">Nhìn thẳng vào camera rồi bấm. Có thể bấm 2–3 lần ở các góc hơi nghiêng để tăng độ chính xác (tối đa 5 mẫu/người).</p>
+                    <div id="regMsg" class="msg"></div>
+                </div>
+
+                <div class="card">
+                    <div class="card-head">
+                        <h3>Ngưỡng nhận diện (Cosine)</h3>
+                        <span id="threshVal" class="thresh-pill">0.45</span>
+                    </div>
+                    <input id="threshSlider" type="range" min="0.25" max="0.80" step="0.01" value="0.45" />
+                    <div class="range-scale">
+                        <span>0.25 · Nhạy hơn</span>
+                        <span>0.80 · Chặt hơn</span>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-head">
+                        <h3>Danh sách đã đăng ký (<span id="dbCount">0</span>)</h3>
+                        <button id="clearBtn" class="btn red sm" type="button">Xóa tất cả</button>
+                    </div>
+                    <div id="peopleList" class="people-list">
+                        <div class="hint">Chưa có khuôn mặt nào.</div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-head">
+                        <h3>Cảnh báo người lạ</h3>
+                        <span id="lastStrangerTs" style="color:#fca5a5;font-family:var(--mono);font-size:11px">Chưa có</span>
+                    </div>
+                    <div class="stranger-box">
+                        <div class="stranger-thumb">
+                            <span id="strangerPlaceholder" class="stranger-placeholder">Chưa có ảnh</span>
+                            <img id="strangerImg" alt="Ảnh người lạ gần nhất" />
+                        </div>
+                        <div id="alertList" class="alert-list">
+                            <div class="hint" style="margin:0">Chưa có cảnh báo.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const stage = document.getElementById('stage');
+        const img = document.getElementById('vid');
+        const cv = document.getElementById('ov');
+        const ctx = cv.getContext('2d');
+        const toggleBtn = document.getElementById('toggleVid');
+        const toggleVidText = document.getElementById('toggleVidText');
+        const stageBadge = document.getElementById('stageBadge');
+        const stageBadgeText = document.getElementById('stageBadgeText');
+        const connEl = document.getElementById('conn');
+        const connDot = document.getElementById('connDot');
+        const alertBanner = document.getElementById('alertBanner');
+        const bannerIcon = document.getElementById('bannerIcon');
+        const bannerText = document.getElementById('bannerText');
+        const regName = document.getElementById('regName');
+        const regBtn = document.getElementById('regBtn');
+        const regMsg = document.getElementById('regMsg');
+        const threshSlider = document.getElementById('threshSlider');
+        const threshVal = document.getElementById('threshVal');
+        const dbCountEl = document.getElementById('dbCount');
+        const dbCountStatEl = document.getElementById('dbCountStat');
+        const peopleListEl = document.getElementById('peopleList');
+        const clearBtn = document.getElementById('clearBtn');
+        const strangerImg = document.getElementById('strangerImg');
+        const strangerPlaceholder = document.getElementById('strangerPlaceholder');
+        const lastStrangerTs = document.getElementById('lastStrangerTs');
+        const alertListEl = document.getElementById('alertList');
+
+        const AVATAR_COLORS = ['#0284c7', '#7c3aed', '#059669', '#d97706', '#db2777', '#4f46e5'];
+        let previewOn = true;
+        let lastStrangerSeq = 0;
+
+        function setMsg(text, type) {
+            regMsg.textContent = text;
+            regMsg.className = 'msg' + (type ? ' ' + type : '');
+        }
+
+        function avatarColor(name) {
+            let h = 0;
+            for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
+            return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
+        }
+
+        function drawCornerBox(x, y, w, h, color) {
+            const c = Math.min(16, Math.max(8, Math.min(w, h) * 0.22));
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.5;
+            ctx.globalAlpha = 0.55;
+            ctx.strokeRect(x, y, w, h);
+
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(x, y + c); ctx.lineTo(x, y); ctx.lineTo(x + c, y);
+            ctx.moveTo(x + w - c, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + c);
+            ctx.moveTo(x + w, y + h - c); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - c, y + h);
+            ctx.moveTo(x + c, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - c);
+            ctx.stroke();
+        }
+
+        function drawPill(x, y, text, color) {
+            ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+            const padX = 7;
+            const boxH = 20;
+            const tw = ctx.measureText(text).width;
+            const bw = tw + padX * 2;
+            const px = Math.max(4, Math.min(cv.width - bw - 4, x));
+            const py = Math.max(4, y - boxH - 5);
+            const r = 6;
+
+            ctx.fillStyle = 'rgba(9, 13, 22, 0.82)';
+            ctx.beginPath();
+            ctx.roundRect ? ctx.roundRect(px, py, bw, boxH, r) : ctx.rect(px, py, bw, boxH);
+            ctx.fill();
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            ctx.fillStyle = color;
+            ctx.fillText(text, px + padX, py + 14);
+        }
+
+        function drawFaces(d) {
+            const cw = stage.clientWidth, ch = stage.clientHeight;
+            if (!cw || !ch) return;
+            if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+            ctx.clearRect(0, 0, cw, ch);
+
+            const sx = cw / (d.w || 320);
+            const sy = ch / (d.h || 240);
+            for (const f of (d.faces || [])) {
+                const [x1, y1, x2, y2] = f.box;
+                const bx = x1 * sx, by = y1 * sy;
+                const bw = (x2 - x1) * sx, bh = (y2 - y1) * sy;
+
+                let color = '#38bdf8';
+                let label = (f.score * 100).toFixed(1) + '%';
+                if (f.known === true) {
+                    color = '#4ade80';
+                    label = (f.name || 'Known') + ' · ' + ((f.sim || 0) * 100).toFixed(0) + '%';
+                } else if (f.known === false) {
+                    color = '#f87171';
+                    label = 'NGƯỜI LẠ · ' + ((f.sim || 0) * 100).toFixed(0) + '%';
+                }
+
+                drawCornerBox(bx, by, bw, bh, color);
+                drawPill(bx, by, label, color);
+
+                for (let i = 0; i < 10; i += 2) {
+                    const lx = f.lm[i] * sx, ly = f.lm[i + 1] * sy;
+                    ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+                    ctx.beginPath();
+                    ctx.arc(lx, ly, 4.2, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#fde047';
+                    ctx.beginPath();
+                    ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        function renderPeople(people) {
+            dbCountEl.textContent = people.length;
+            dbCountStatEl.textContent = people.length;
+            peopleListEl.textContent = '';
+            if (!people.length) {
+                const empty = document.createElement('div');
+                empty.className = 'hint';
+                empty.textContent = 'Chưa có khuôn mặt nào được đăng ký.';
+                peopleListEl.appendChild(empty);
+                return;
+            }
+            for (const p of people) {
+                const row = document.createElement('div');
+                row.className = 'person-item';
+
+                const meta = document.createElement('div');
+                meta.className = 'person-meta';
+
+                const av = document.createElement('div');
+                av.className = 'avatar';
+                av.style.background = avatarColor(p.name || '?');
+                av.textContent = (p.name || '?').trim().charAt(0) || '?';
+
+                const info = document.createElement('div');
+                info.className = 'person-info';
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'person-name';
+                nameSpan.textContent = p.name;
+
+                const sub = document.createElement('div');
+                sub.className = 'person-sub';
+
+                const badge = document.createElement('span');
+                badge.className = 'badge';
+                badge.textContent = p.samples + '/5 mẫu';
+                sub.appendChild(badge);
+
+                if (p.updated_at) {
+                    const ts = document.createElement('span');
+                    ts.textContent = p.updated_at;
+                    sub.appendChild(ts);
+                }
+
+                info.appendChild(nameSpan);
+                info.appendChild(sub);
+                meta.appendChild(av);
+                meta.appendChild(info);
+
+                const delBtn = document.createElement('button');
+                delBtn.className = 'btn red sm';
+                delBtn.type = 'button';
+                delBtn.textContent = 'Xóa';
+                delBtn.addEventListener('click', () => deletePerson(p.name));
+
+                row.appendChild(meta);
+                row.appendChild(delBtn);
+                peopleListEl.appendChild(row);
+            }
+        }
+
+        function renderAlerts(alerts) {
+            alertListEl.textContent = '';
+            if (!alerts || !alerts.length) {
+                const empty = document.createElement('div');
+                empty.className = 'hint';
+                empty.style.margin = '0';
+                empty.textContent = 'Chưa có cảnh báo.';
+                alertListEl.appendChild(empty);
+                return;
+            }
+            for (const a of alerts) {
+                const item = document.createElement('div');
+                item.className = 'alert-row';
+                item.textContent = `${a.time} · ${a.count} người lạ (${(a.sim * 100).toFixed(0)}%)`;
+                alertListEl.appendChild(item);
+            }
+        }
+
+        async function loadFaces() {
+            try {
+                const r = await fetch('/api/faces');
+                const d = await r.json();
+                renderPeople(d.people || []);
+                renderAlerts(d.alerts || []);
+                if (typeof d.threshold === 'number') {
+                    threshSlider.value = d.threshold.toFixed(2);
+                    threshVal.textContent = d.threshold.toFixed(2);
+                }
+            } catch (e) { }
+        }
+
+        async function registerFace() {
+            const name = regName.value.trim();
+            if (!name) {
+                setMsg('Vui lòng nhập tên trước khi đăng ký.', 'err');
+                regName.focus();
+                return;
+            }
+            regBtn.disabled = true;
+            setMsg('Đang lưu khuôn mặt...', '');
+            try {
+                const r = await fetch('/api/faces/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name }),
+                });
+                const d = await r.json();
+                if (!r.ok || !d.ok) {
+                    setMsg(d.err || 'Đăng ký thất bại.', 'err');
+                } else {
+                    setMsg(`Đã lưu "${d.name}" (${d.samples}/5 mẫu).`, 'ok');
+                    renderPeople(d.people || []);
+                }
+            } catch (e) {
+                setMsg('Lỗi kết nối khi đăng ký.', 'err');
+            } finally {
+                regBtn.disabled = false;
+            }
+        }
+
+        async function deletePerson(name) {
+            try {
+                const r = await fetch('/api/faces/delete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name }),
+                });
+                const d = await r.json();
+                renderPeople(d.people || []);
+                setMsg(`Đã xóa "${name}".`, 'ok');
+            } catch (e) { }
+        }
+
+        clearBtn.addEventListener('click', async () => {
+            try {
+                const r = await fetch('/api/faces/clear', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}',
+                });
+                const d = await r.json();
+                renderPeople(d.people || []);
+                setMsg('Đã xóa toàn bộ danh sách.', 'ok');
+            } catch (e) { }
+        });
+
+        threshSlider.addEventListener('input', () => {
+            threshVal.textContent = Number(threshSlider.value).toFixed(2);
+        });
+
+        threshSlider.addEventListener('change', async () => {
+            const val = Number(threshSlider.value);
+            try {
+                const r = await fetch('/api/faces/threshold', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ threshold: val }),
+                });
+                const d = await r.json();
+                if (d.ok) {
+                    threshVal.textContent = d.threshold.toFixed(2);
+                    setMsg(`Đã đặt ngưỡng = ${d.threshold.toFixed(2)}.`, 'ok');
+                }
+            } catch (e) { }
+        });
+
+        regBtn.addEventListener('click', registerFace);
+        regName.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') registerFace();
+        });
+
+        const ICON_SHIELD = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
+        const ICON_WARN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+        const ICON_INFO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>';
+
+        function updateBanner(d) {
+            const faces = d.faces || [];
+            if (!d.rec_ready) {
+                alertBanner.className = 'alert-banner';
+                bannerIcon.innerHTML = ICON_INFO;
+                bannerText.textContent = 'Chế độ chỉ phát hiện khuôn mặt (chưa kích hoạt MobileFaceNet)';
+                return;
+            }
+            if ((d.stranger_count || 0) > 0) {
+                alertBanner.className = 'alert-banner stranger';
+                bannerIcon.innerHTML = ICON_WARN;
+                bannerText.textContent = `PHÁT HIỆN NGƯỜI LẠ (${d.stranger_count}) — Đã ghi nhận cảnh báo`;
+                return;
+            }
+            if ((d.known_count || 0) > 0) {
+                const names = faces.filter(f => f.known === true).map(f => f.name).join(', ');
+                alertBanner.className = 'alert-banner safe';
+                bannerIcon.innerHTML = ICON_SHIELD;
+                bannerText.textContent = `An toàn — Nhận diện: ${names}`;
+                return;
+            }
+            alertBanner.className = 'alert-banner';
+            bannerIcon.innerHTML = ICON_INFO;
+            bannerText.textContent = 'Chế độ giám sát — Không có khuôn mặt trong khung hình';
+        }
+
+        function applyStatus(d) {
+            document.getElementById('fps').textContent = (d.fps || 0).toFixed(1);
+            document.getElementById('cap').textContent = (d.cap_fps || 0).toFixed(1);
+            document.getElementById('tot').textContent = (d.total_ms || 0).toFixed(1);
+            document.getElementById('det').textContent = (d.det_ms || 0).toFixed(1);
+            document.getElementById('rec').textContent = (d.rec_ms || 0).toFixed(1);
+            document.getElementById('fc').textContent = (d.faces || []).length;
+            document.getElementById('seqNum').textContent = d.seq || 0;
+            document.getElementById('mode').textContent = d.daemon_mode === 'binary' ? 'BIN' : (d.daemon_mode === 'shm' ? 'SHM' : (d.daemon_mode || '-'));
+            if (typeof d.db_count === 'number') {
+                dbCountEl.textContent = d.db_count;
+                dbCountStatEl.textContent = d.db_count;
+            }
+            document.getElementById('out').textContent = d.stdout || '';
+            updateBanner(d);
+            drawFaces(d);
+
+            if ((d.stranger_seq || 0) > lastStrangerSeq) {
+                lastStrangerSeq = d.stranger_seq;
+                lastStrangerTs.textContent = d.last_stranger_ts || 'Vừa xong';
+                strangerImg.onload = () => {
+                    strangerImg.style.display = 'block';
+                    strangerPlaceholder.style.display = 'none';
+                };
+                strangerImg.src = '/stranger.jpg?t=' + lastStrangerSeq;
+                loadFaces();
+            }
+        }
+
+        toggleBtn.addEventListener('click', () => {
+            previewOn = !previewOn;
+            if (previewOn) {
+                img.style.display = 'block';
+                img.src = '/stream?t=' + Date.now();
+                toggleVidText.textContent = 'Tắt Video Preview';
+                toggleBtn.classList.remove('off');
+                stageBadge.classList.remove('paused');
+                stageBadgeText.textContent = 'LIVE STREAM';
+            } else {
+                img.removeAttribute('src');
+                img.style.display = 'none';
+                toggleVidText.textContent = 'Bật Video Preview';
+                toggleBtn.classList.add('off');
+                stageBadge.classList.add('paused');
+                stageBadgeText.textContent = 'PREVIEW TẮT (ONLY OVERLAY)';
+            }
+        });
+
+        const es = new EventSource('/events');
+        es.onopen = () => {
+            connEl.textContent = 'OK';
+            connEl.style.color = '#4ade80';
+            connDot.className = 'dot ok';
+        };
+        es.onerror = () => {
+            connEl.textContent = 'WAIT';
+            connEl.style.color = '#fca5a5';
+            connDot.className = 'dot err';
+        };
+        es.onmessage = (ev) => {
+            try {
+                applyStatus(JSON.parse(ev.data));
+            } catch (e) { }
+        };
+
+        loadFaces();
+
+        // ================= TRỢ LÝ AI (MIC + LOA + GEMINI) =================
+        const aiStagePill = document.getElementById('aiStagePill');
+        const aiVerifyBar = document.getElementById('aiVerifyBar');
+        const aiListenBtn = document.getElementById('aiListenBtn');
+        const aiFaceLockBtn = document.getElementById('aiFaceLockBtn');
+        const aiGreetBtn = document.getElementById('aiGreetBtn');
+        const aiTestSpkBtn = document.getElementById('aiTestSpkBtn');
+        const aiTestMicBtn = document.getElementById('aiTestMicBtn');
+        const aiWithImg = document.getElementById('aiWithImg');
+        const aiClearHistBtn = document.getElementById('aiClearHistBtn');
+        let aiAutoGreet = true;
+        let aiFaceLock = true;
+        const aiPrompt = document.getElementById('aiPrompt');
+        const aiAskBtn = document.getElementById('aiAskBtn');
+        const aiChatLog = document.getElementById('aiChatLog');
+        const aiReplayMicBtn = document.getElementById('aiReplayMicBtn');
+        const aiErrMsg = document.getElementById('aiErrMsg');
+        const aiKeyState = document.getElementById('aiKeyState');
+        const aiKeyInput = document.getElementById('aiKeyInput');
+        const aiSecInput = document.getElementById('aiSecInput');
+        const aiSaveKeyBtn = document.getElementById('aiSaveKeyBtn');
+
+        let aiPollTimer = null;
+        let lastChatFingerprint = '';
+        let micAudioPlayer = null;
+
+        function renderChatLog(logItems) {
+            const fp = JSON.stringify(logItems || []);
+            if (fp === lastChatFingerprint) return;
+            lastChatFingerprint = fp;
+
+            aiChatLog.textContent = '';
+            if (!logItems || !logItems.length) {
+                const empty = document.createElement('span');
+                empty.style.color = '#64748b';
+                empty.textContent = 'Chưa có hội thoại. Đưa khuôn mặt đã đăng ký vào camera rồi bấm "Nói & Hỏi AI" hoặc gõ câu hỏi.';
+                aiChatLog.appendChild(empty);
+                return;
+            }
+
+            for (const item of logItems) {
+                const row = document.createElement('div');
+                if (item.role === 'system') {
+                    row.style.cssText = 'align-self:center;font-size:11.5px;color:#cbd5e1;background:rgba(30,41,59,0.75);border:1px solid #334155;border-radius:99px;padding:3px 10px;max-width:95%;text-align:center;';
+                    row.textContent = `${item.time || ''} · ${item.speaker || 'NPU'}: ${item.text || ''}`;
+                    aiChatLog.appendChild(row);
+                    continue;
+                }
+
+                const isUser = item.role === 'user';
+                row.style.cssText = isUser
+                    ? 'align-self:flex-end;max-width:88%;background:rgba(14,116,144,0.22);border:1px solid #0284c7;border-radius:10px 10px 2px 10px;padding:7px 10px;'
+                    : 'align-self:flex-start;max-width:90%;background:rgba(15,23,42,0.85);border:1px solid #1e293b;border-left:3px solid #10b981;border-radius:2px 10px 10px 10px;padding:7px 10px;';
+
+                const hdr = document.createElement('div');
+                hdr.style.cssText = 'font-size:11px;color:#94a3b8;margin-bottom:3px;display:flex;justify-content:space-between;gap:10px;';
+                const who = document.createElement('span');
+                who.style.fontWeight = '700';
+                who.style.color = isUser ? '#38bdf8' : '#34d399';
+                who.textContent = item.speaker || (isUser ? 'Bạn' : 'AI');
+                const tm = document.createElement('span');
+                tm.textContent = item.time || '';
+                hdr.appendChild(who);
+                hdr.appendChild(tm);
+
+                const body = document.createElement('div');
+                body.style.cssText = 'color:#f1f5f9;white-space:pre-wrap;word-break:break-word;';
+                body.textContent = item.text || '';
+
+                row.appendChild(hdr);
+                row.appendChild(body);
+
+                if (item.meta) {
+                    const meta = document.createElement('div');
+                    meta.style.cssText = 'font-size:10.5px;color:#64748b;margin-top:4px;font-family:var(--mono);';
+                    meta.textContent = item.meta;
+                    row.appendChild(meta);
+                }
+                aiChatLog.appendChild(row);
+            }
+            aiChatLog.scrollTop = aiChatLog.scrollHeight;
+        }
+
+        function scheduleAIPoll(delayMs) {
+            if (aiPollTimer) clearTimeout(aiPollTimer);
+            aiPollTimer = setTimeout(refreshAIStatus, delayMs);
+        }
+
+        async function refreshAIStatus() {
+            let nextMs = 1200;
+            try {
+                const r = await fetch('/api/ai/status');
+                if (!r.ok) return;
+                const s = await r.json();
+                if (s.busy) nextMs = 250;
+                if (s.use_live && s.live_connected && !s.busy && s.stage !== 'error') {
+                    aiStagePill.textContent = 'LIVE Sẵn sàng';
+                } else {
+                    aiStagePill.textContent = s.stage_text || 'Sẵn sàng';
+                }
+                aiListenBtn.disabled = !!s.busy;
+                aiAskBtn.disabled = !!s.busy;
+                aiTestSpkBtn.disabled = !!s.busy;
+                aiTestMicBtn.disabled = !!s.busy;
+                aiKeyState.textContent = s.has_key ? ('Đã lưu: ' + s.api_key_masked) : 'Chưa có key';
+                aiAutoGreet = s.auto_greet !== false;
+                aiGreetBtn.textContent = aiAutoGreet ? '🔔 Tự chào: BẬT' : '🔕 Tự chào: TẮT';
+                aiFaceLock = s.face_lock !== false;
+                aiFaceLockBtn.textContent = aiFaceLock ? '🔐 Khóa mặt: BẬT' : '🔓 Khóa mặt: TẮT';
+
+                const ttsLbl = s.tts_backend || 'gemini_tts';
+                if (s.verified_user) {
+                    aiVerifyBar.style.background = 'rgba(6, 78, 59, 0.55)';
+                    aiVerifyBar.style.borderColor = '#10b981';
+                    aiVerifyBar.style.color = '#a7f3d0';
+                    aiVerifyBar.textContent = `✅ Đã xác thực: anh ${s.verified_user} (${Math.ceil(s.verified_ttl || 0)}s) · TTS: ${ttsLbl}`;
+                } else if (aiFaceLock) {
+                    aiVerifyBar.style.background = 'rgba(127, 29, 29, 0.45)';
+                    aiVerifyBar.style.borderColor = '#ef4444';
+                    aiVerifyBar.style.color = '#fecaca';
+                    aiVerifyBar.textContent = `🔒 Chưa xác thực — Đưa mặt đã đăng ký vào camera để hỏi đáp · TTS: ${ttsLbl}`;
+                } else {
+                    aiVerifyBar.style.background = 'rgba(12, 74, 110, 0.45)';
+                    aiVerifyBar.style.borderColor = '#38bdf8';
+                    aiVerifyBar.style.color = '#bae6fd';
+                    aiVerifyBar.textContent = `🔓 Tự do (không khóa khuôn mặt) · TTS: ${ttsLbl}`;
+                }
+                if (s.record_sec) {
+                    aiListenBtn.textContent = s.busy ? ('⏳ ' + (s.stage_text || 'Đang xử lý...')) : `🎙️ Nói & Hỏi AI (${s.record_sec}s)`;
+                }
+                aiReplayMicBtn.style.display = s.has_mic_wav ? 'inline-flex' : 'none';
+                renderChatLog(s.chat_log);
+                aiErrMsg.textContent = s.last_error || '';
+            } catch (e) { }
+            finally {
+                scheduleAIPoll(nextMs);
+            }
+        }
+
+        async function postAI(url, payload) {
+            aiErrMsg.textContent = '';
+            try {
+                const r = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload || {})
+                });
+                const d = await r.json();
+                if (!r.ok && d.msg) aiErrMsg.textContent = d.msg;
+                refreshAIStatus();
+            } catch (e) {
+                aiErrMsg.textContent = 'Lỗi kết nối Luckfox';
+            }
+        }
+
+        aiListenBtn.addEventListener('click', () => postAI('/api/ai/listen', { seconds: Number(aiSecInput.value) || 4, with_image: aiWithImg.checked }));
+        aiFaceLockBtn.addEventListener('click', () => postAI('/api/ai/config', { face_lock: !aiFaceLock }));
+        aiGreetBtn.addEventListener('click', () => postAI('/api/ai/config', { auto_greet: !aiAutoGreet }));
+        aiTestSpkBtn.addEventListener('click', () => postAI('/api/ai/test_speaker', {}));
+        aiTestMicBtn.addEventListener('click', () => postAI('/api/ai/test_mic', {}));
+        aiClearHistBtn.addEventListener('click', () => postAI('/api/ai/clear_history', {}));
+        aiReplayMicBtn.addEventListener('click', () => {
+            if (micAudioPlayer) {
+                try { micAudioPlayer.pause(); } catch (e) { }
+            }
+            micAudioPlayer = new Audio('/api/ai/last_mic.wav?t=' + Date.now());
+            micAudioPlayer.play().catch(() => {
+                aiErrMsg.textContent = 'Không phát được file mic WAV.';
+            });
+        });
+        aiAskBtn.addEventListener('click', () => {
+            const q = aiPrompt.value.trim();
+            if (!q) return;
+            aiPrompt.value = '';
+            postAI('/api/ai/ask', { prompt: q, speak: true, with_image: aiWithImg.checked });
+        });
+        aiPrompt.addEventListener('keydown', (e) => { if (e.key === 'Enter') aiAskBtn.click(); });
+        aiSaveKeyBtn.addEventListener('click', async () => {
+            await postAI('/api/ai/config', {
+                api_key: aiKeyInput.value.trim(),
+                record_sec: Number(aiSecInput.value) || 4
+            });
+            aiKeyInput.value = '';
+        });
+
+        refreshAIStatus();
+    </script>
+</body>
+
+</html>

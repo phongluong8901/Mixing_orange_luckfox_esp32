@@ -1,0 +1,6 @@
+.env
+ai_config.json
+faces_db.json
+node.log
+__pycache__/
+*.pyc
