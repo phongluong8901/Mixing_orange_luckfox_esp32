@@ -1,0 +1,1089 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Tesla FSD 3D">
+    <title>Tesla FSD 3D Vision — Orange Pi 6 CIX NPU</title>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <style>
+        :root {
+            --surface: rgba(255, 255, 255, 0.78);
+            --surface-strong: rgba(255, 255, 255, 0.92);
+            --border: rgba(15, 23, 42, 0.08);
+            --shadow: 0 12px 40px rgba(15, 23, 42, 0.09);
+            --text: #111827;
+            --muted: #6b7280;
+            --fsd-blue: #007aff;
+            --fsd-cyan: #0ea5e9;
+            --fsd-amber: #f59e0b;
+            --fsd-red: #ff3b30;
+            --fsd-green: #22c55e;
+        }
+        body.night {
+            --surface: rgba(15, 20, 32, 0.78);
+            --surface-strong: rgba(18, 24, 38, 0.92);
+            --border: rgba(255, 255, 255, 0.10);
+            --shadow: 0 14px 44px rgba(0, 0, 0, 0.55);
+            --text: #f8fafc;
+            --muted: #94a3b8;
+        }
+        * { box-sizing: border-box; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+            overscroll-behavior: none; -webkit-user-select: none; user-select: none;
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+            background: #eef2f6; color: var(--text);
+        }
+        body.night { background: #090d16; }
+
+        #canvas-container { position: fixed; inset: 0; z-index: 1; cursor: grab; touch-action: none; }
+        #canvas-container:active { cursor: grabbing; }
+        body.hud-hidden .cluster, body.hud-hidden .radar-card, body.hud-hidden .sys-pill { opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+
+        /* Tesla Top Dock */
+        .topbar {
+            position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20;
+            display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 24px);
+            background: var(--surface); backdrop-filter: blur(20px) saturate(180%);
+            border: 1px solid var(--border); border-radius: 999px; padding: 5px 8px;
+            box-shadow: var(--shadow); overflow-x: auto;
+        }
+        .divider { width: 1px; height: 18px; background: var(--border); margin: 0 2px; flex-shrink: 0; }
+        .pill {
+            border: none; background: transparent; color: var(--muted);
+            padding: 6px 11px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+            cursor: pointer; transition: 0.18s; white-space: nowrap;
+            display: inline-flex; align-items: center; gap: 5px;
+        }
+        .pill:hover { background: rgba(0, 122, 255, 0.08); color: var(--text); }
+        .pill.active { background: var(--fsd-blue); color: #fff; box-shadow: 0 4px 14px rgba(0, 122, 255, 0.35); }
+        .pill .k { font-size: 0.64rem; opacity: 0.65; font-weight: 700; }
+
+        /* Center Alert Banner */
+        .alert-banner {
+            position: fixed; top: 66px; left: 50%; transform: translateX(-50%); z-index: 25;
+            padding: 9px 22px; border-radius: 999px; font-weight: 700; font-size: 0.88rem;
+            letter-spacing: 0.2px; display: none; align-items: center; gap: 9px;
+            backdrop-filter: blur(16px);
+        }
+        .alert-banner.DANGER {
+            display: flex; background: rgba(255, 59, 48, 0.92); color: #fff;
+            box-shadow: 0 10px 30px rgba(255, 59, 48, 0.45);
+            animation: pulseRed 0.55s infinite alternate;
+        }
+        .alert-banner.WARN {
+            display: flex; background: rgba(0, 122, 255, 0.90); color: #fff;
+            box-shadow: 0 10px 26px rgba(0, 122, 255, 0.35);
+        }
+        @keyframes pulseRed { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.035); } }
+
+        /* Left Tesla Instrument Cluster */
+        .cluster {
+            position: fixed; top: 68px; left: 16px; z-index: 15; width: 256px;
+            background: var(--surface); backdrop-filter: blur(22px) saturate(180%);
+            border: 1px solid var(--border); border-radius: 20px; padding: 16px;
+            box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px;
+        }
+        .cluster-head { display: flex; justify-content: space-between; align-items: flex-start; }
+        .speed-block { display: flex; flex-direction: column; }
+        .speed-num { font-size: 3.1rem; font-weight: 300; line-height: 0.92; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+        .speed-lbl { font-size: 0.68rem; color: var(--muted); font-weight: 600; letter-spacing: 0.8px; margin-top: 4px; }
+        .gear-strip { display: flex; gap: 8px; font-size: 0.76rem; font-weight: 700; color: var(--muted); margin-top: 6px; }
+        .gear-strip .on { color: var(--text); }
+
+        .right-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+        .top-signs { display: flex; align-items: center; gap: 7px; }
+        .ap-wheel {
+            width: 34px; height: 34px; border-radius: 50%;
+            background: rgba(0, 122, 255, 0.12); color: var(--fsd-blue);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .ap-wheel svg { width: 22px; height: 22px; transition: transform 0.14s ease-out; }
+        .max-sign {
+            border: 2px solid #111827; background: #fff; color: #111827; border-radius: 7px;
+            padding: 2px 7px; text-align: center; line-height: 1.02;
+        }
+        .max-sign .m { font-size: 0.48rem; font-weight: 800; letter-spacing: 0.6px; }
+        .max-sign .n { font-size: 0.96rem; font-weight: 800; }
+
+        .fsd-pill {
+            display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 12px;
+            background: rgba(0, 122, 255, 0.10); color: var(--fsd-blue);
+            font-size: 0.77rem; font-weight: 700; border: 1px solid rgba(0, 122, 255, 0.18);
+        }
+        .fsd-pill.WARN { background: rgba(14, 165, 233, 0.14); color: #0284c7; border-color: rgba(14, 165, 233, 0.35); }
+        .fsd-pill.DANGER { background: rgba(255, 59, 48, 0.14); color: var(--fsd-red); border-color: rgba(255, 59, 48, 0.38); }
+        .dot-live { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+
+        .metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .m-card {
+            background: rgba(148, 163, 184, 0.09); border: 1px solid var(--border);
+            border-radius: 10px; padding: 7px 9px;
+        }
+        .m-card .k { font-size: 0.65rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+        .m-card .v { font-size: 0.92rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+        .controls-sec { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+        .seg-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: rgba(148, 163, 184, 0.12); padding: 3px; border-radius: 10px; }
+        .seg-btn {
+            border: none; background: transparent; color: var(--muted); padding: 5px 4px;
+            border-radius: 7px; font-size: 0.70rem; font-weight: 700; cursor: pointer; transition: 0.15s;
+        }
+        .seg-btn.active { background: var(--surface-strong); color: var(--text); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.10); }
+        .upload-row { display: flex; gap: 6px; }
+        .upload-btn {
+            flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px;
+            background: var(--text); color: #fff; border-radius: 10px; padding: 7px 10px;
+            font-size: 0.74rem; font-weight: 600; cursor: pointer; border: none;
+        }
+        body.night .upload-btn { background: #1e293b; color: #f8fafc; border: 1px solid var(--border); }
+        .icon-btn {
+            width: 34px; border-radius: 10px; border: 1px solid var(--border);
+            background: rgba(148, 163, 184, 0.12); color: var(--text); font-weight: 700; cursor: pointer;
+        }
+
+        /* Bottom-Left PiP Dashcam + Depth V2 */
+        .pip-box {
+            position: fixed; bottom: 16px; left: 16px; z-index: 16;
+            width: 348px; border-radius: 16px; overflow: hidden;
+            background: #0b1120; border: 1.5px solid rgba(255, 255, 255, 0.75);
+            box-shadow: 0 18px 46px rgba(15, 23, 42, 0.24); transition: width 0.22s ease;
+        }
+        .pip-box.expanded { width: min(680px, calc(100vw - 32px)); }
+        .pip-rgb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
+        .pip-tag {
+            position: absolute; top: 9px; left: 9px; z-index: 3;
+            background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(8px); color: #f1f5f9;
+            border-radius: 8px; padding: 3px 9px; font-size: 0.68rem; font-weight: 700;
+        }
+        .pip-expand {
+            position: absolute; top: 9px; right: 9px; z-index: 3;
+            background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(8px); color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 8px;
+            padding: 4px 10px; font-size: 0.71rem; font-weight: 600; cursor: pointer;
+        }
+        .pip-depth-wrap {
+            position: absolute; bottom: 9px; right: 9px; z-index: 3; width: 128px;
+            border-radius: 10px; overflow: hidden; border: 1.5px solid rgba(255, 255, 255, 0.85);
+            background: #000; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+        }
+        .pip-depth-lbl {
+            position: absolute; top: 3px; left: 6px; font-size: 0.56rem; font-weight: 800;
+            color: #fff; text-shadow: 0 1px 3px #000; letter-spacing: 0.6px;
+        }
+        .pip-depth { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
+
+        /* Right Proximity Radar Card */
+        .radar-card {
+            position: fixed; top: 68px; right: 16px; z-index: 15; width: 228px;
+            background: var(--surface); backdrop-filter: blur(22px) saturate(180%);
+            border: 1px solid var(--border); border-radius: 18px; padding: 13px;
+            box-shadow: var(--shadow);
+        }
+        .rc-head { font-size: 0.70rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 9px; }
+        .veh-list { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+        .veh-row {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 7px 9px; border-radius: 10px; font-size: 0.77rem;
+            background: rgba(148, 163, 184, 0.10); border-left: 3px solid var(--fsd-green);
+        }
+        .veh-row.WARN { border-left-color: var(--fsd-amber); background: rgba(245, 158, 11, 0.12); }
+        .veh-row.DANGER { border-left-color: var(--fsd-red); background: rgba(255, 59, 48, 0.16); font-weight: 700; }
+
+        /* Bottom-Right System Pill */
+        .sys-pill {
+            position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); right: 16px; z-index: 15;
+            background: var(--surface); backdrop-filter: blur(18px);
+            border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px;
+            font-size: 0.72rem; color: var(--muted); display: flex; gap: 12px; box-shadow: var(--shadow);
+        }
+        .sys-pill b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+        /* iPad & Tablet Touch Optimization */
+        @media (pointer: coarse), (max-width: 1180px) {
+            .topbar { top: max(10px, env(safe-area-inset-top)); padding: 6px 10px; gap: 6px; -webkit-overflow-scrolling: touch; }
+            .pill { padding: 8px 13px; font-size: 0.82rem; min-height: 36px; }
+            .pill .k { display: none; }
+            .cluster { width: 244px; padding: 13px; gap: 9px; top: calc(64px + env(safe-area-inset-top)); }
+            .speed-num { font-size: 2.6rem; }
+            .seg-btn { padding: 7px 4px; font-size: 0.74rem; min-height: 34px; }
+            .upload-btn, .icon-btn { min-height: 36px; }
+            .pip-box { width: 280px; bottom: max(14px, env(safe-area-inset-bottom)); }
+            .pip-depth-wrap { width: 108px; }
+            .radar-card { width: 204px; top: calc(64px + env(safe-area-inset-top)); }
+        }
+        @media (max-width: 820px) {
+            .radar-card { display: none; }
+            .sys-pill { display: none; }
+            .cluster { width: 215px; }
+            .pip-box { width: 230px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<!-- Tesla Top Navigation Dock -->
+<div class="topbar">
+    <button class="pill active" id="cam-1" onclick="setCamPreset(1)"><span class="k">1</span> Chase</button>
+    <button class="pill" id="cam-2" onclick="setCamPreset(2)"><span class="k">2</span> God's-Eye</button>
+    <button class="pill" id="cam-3" onclick="setCamPreset(3)"><span class="k">3</span> Left 3/4</button>
+    <button class="pill" id="cam-4" onclick="setCamPreset(4)"><span class="k">4</span> Right 3/4</button>
+    <button class="pill" id="cam-5" onclick="setCamPreset(5)"><span class="k">5</span> Front</button>
+    <button class="pill" id="cam-6" onclick="setCamPreset(6)"><span class="k">6</span> Hood</button>
+    <div class="divider"></div>
+    <button class="pill active" id="btn-reality" onclick="setSceneMode('REALITY')">Reality</button>
+    <button class="pill" id="btn-occ" onclick="setSceneMode('OCCUPANCY')">Occupancy</button>
+    <button class="pill" id="btn-night" onclick="toggleNight()">Night</button>
+    <button class="pill" id="btn-hud" onclick="toggleHud()">HUD</button>
+    <button class="pill" id="btn-sound" onclick="toggleSound()">🔇</button>
+</div>
+
+<!-- Top-Center Alert Pill -->
+<div id="alert-banner" class="alert-banner"></div>
+
+<!-- Left Tesla Instrument Cluster -->
+<div class="cluster">
+    <div class="cluster-head">
+        <div class="speed-block">
+            <div class="speed-num" id="speed-num">60</div>
+            <div class="speed-lbl">KM/H • FSD BETA</div>
+            <div class="gear-strip"><span>P</span><span>R</span><span>N</span><span class="on">D</span></div>
+        </div>
+        <div class="right-badges">
+            <div class="top-signs">
+                <div class="ap-wheel">
+                    <svg id="wheel-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                        <circle cx="12" cy="12" r="9.5"/>
+                        <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+                        <path d="M3 10.8h6.8M14.2 10.8H21M12 14.2V21"/>
+                    </svg>
+                </div>
+                <div class="max-sign"><div class="m">MAX</div><div class="n">60</div></div>
+            </div>
+            <div style="font-size:0.72rem;font-weight:700;color:var(--muted);" id="steer-lbl">Lái: 0.0°</div>
+        </div>
+    </div>
+
+    <div class="fsd-pill" id="fsd-pill">
+        <span class="dot-live"></span>
+        <span id="fsd-text">BÁM LÀN TỰ ĐỘNG</span>
+    </div>
+
+    <div class="metrics-grid">
+        <div class="m-card">
+            <div class="k">Xe gần nhất</div>
+            <div class="v" id="m-closest">-- m</div>
+        </div>
+        <div class="m-card">
+            <div class="k">Bám làn AI</div>
+            <div class="v" id="m-lanes">2/2 vạch</div>
+        </div>
+    </div>
+
+    <div class="controls-sec">
+        <div class="seg-row">
+            <button class="seg-btn active" id="src-VIDEO" onclick="switchSource('VIDEO')">Video Mẫu</button>
+            <button class="seg-btn" id="src-ESP32_TCP" onclick="switchSource('ESP32_TCP')">ESP32</button>
+            <button class="seg-btn" id="src-SIM" onclick="switchSource('SIM')">Mô phỏng</button>
+        </div>
+        <div class="seg-row" style="grid-template-columns: 1fr 1fr;">
+            <button class="seg-btn active" id="scale-ROAD" onclick="setScale('ROAD')">Đường thật</button>
+            <button class="seg-btn" id="scale-INDOOR" onclick="setScale('INDOOR')">Trong phòng</button>
+        </div>
+        <div class="upload-row">
+            <label class="upload-btn">
+                📁 Tải Video (.mp4)
+                <input type="file" accept="video/*" style="display:none;" onchange="uploadVideo(this)">
+            </label>
+            <button class="icon-btn" id="btn-pause" onclick="togglePause()">⏸</button>
+        </div>
+        <div id="upload-msg" style="font-size:0.69rem;color:var(--fsd-blue);text-align:center;min-height:12px;"></div>
+    </div>
+</div>
+
+<!-- Right Proximity Radar Card -->
+<div class="radar-card">
+    <div class="rc-head"><span>Phương tiện (<span id="veh-cnt">0</span>)</span><span id="warn-tag">&lt; 13m</span></div>
+    <div class="veh-list" id="veh-list">
+        <div style="font-size:0.75rem;color:var(--muted);">Đường thoáng • Bám làn</div>
+    </div>
+</div>
+
+<!-- Bottom-Left PiP Live Dashcam + Depth V2 -->
+<div class="pip-box" id="pip-box">
+    <span class="pip-tag" id="pip-tag">VIDEO DASHCAM</span>
+    <button class="pip-expand" id="pip-btn" onclick="togglePip()">⤢ Phóng to</button>
+    <img class="pip-rgb" id="pip-rgb" src="/video_feed" alt="Live Camera"
+         onerror="setTimeout(()=>{this.src='/video_feed?t='+Date.now()}, 2000)">
+    <div class="pip-depth-wrap">
+        <span class="pip-depth-lbl">DEPTH V2</span>
+        <img class="pip-depth" id="pip-depth" src="/depth_feed" alt="Depth V2"
+             onerror="setTimeout(()=>{this.src='/depth_feed?t='+Date.now()}, 2000)">
+    </div>
+</div>
+
+<!-- Bottom-Right System Pill -->
+<div class="sys-pill">
+    <span>3D <b id="s-fps3d">60</b> FPS</span>
+    <span>AI <b id="s-fpsai">0</b> FPS</span>
+    <span>NPU <b id="s-npu">0 ms</b></span>
+    <span>Kéo xoay 360° • Phím 1–6</span>
+</div>
+
+<script>
+// ================= 1. TESLA FSD ARCHITECTURAL 3D ENGINE =================
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+let isNight = false;
+let sceneMode = 'REALITY';
+
+const DAY_BG = 0xf0f3f7;
+const NIGHT_BG = 0x090d16;
+scene.background = new THREE.Color(DAY_BG);
+scene.fog = new THREE.FogExp2(DAY_BG, 0.0155);
+
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 200);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+container.appendChild(renderer.domElement);
+
+// Soft Studio Lighting (Tesla FSD Ceramic Look)
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.35);
+scene.add(hemiLight);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+dirLight.position.set(14, 30, 12);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(1024, 1024);
+dirLight.shadow.camera.left = -35; dirLight.shadow.camera.right = 35;
+dirLight.shadow.camera.top = 35; dirLight.shadow.camera.bottom = -55;
+scene.add(dirLight);
+
+// Soft Contact Shadow Texture
+function makeShadowTex() {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 12, 64, 64, 60);
+    g.addColorStop(0, 'rgba(15, 23, 42, 0.44)');
+    g.addColorStop(0.6, 'rgba(15, 23, 42, 0.14)');
+    g.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+}
+const shadowTex = makeShadowTex();
+
+// Animated Tesla FSD Chevron Ribbon Texture
+function makeRibbonTex() {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 512;
+    const ctx = c.getContext('2d');
+    // Soft glowing edges + bright center
+    const grad = ctx.createLinearGradient(0, 0, 128, 0);
+    grad.addColorStop(0.0, 'rgba(255,255,255,0.05)');
+    grad.addColorStop(0.18, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.78)');
+    grad.addColorStop(0.82, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(1.0, 'rgba(255,255,255,0.05)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 512);
+
+    // Subtle forward chevron pulses
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    for (let y = 32; y < 512; y += 64) {
+        ctx.beginPath();
+        ctx.moveTo(28, y + 18);
+        ctx.lineTo(64, y);
+        ctx.lineTo(100, y + 18);
+        ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 3.2);
+    return tex;
+}
+const ribbonTex = makeRibbonTex();
+
+// Ground & Matte Architectural Highway
+const groundMat = new THREE.MeshStandardMaterial({ color: 0xe8edf3, roughness: 0.96 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), groundMat);
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.04; ground.receiveShadow = true;
+scene.add(ground);
+
+const roadMat = new THREE.MeshStandardMaterial({ color: 0xd9e0ea, roughness: 0.88, metalness: 0.04 });
+const road = new THREE.Mesh(new THREE.PlaneGeometry(12.4, 220), roadMat);
+road.rotation.x = -Math.PI / 2; road.position.set(0, 0, -70); road.receiveShadow = true;
+scene.add(road);
+
+// Subtle Roadside Curbs & Guardrails
+const curbMat = new THREE.MeshStandardMaterial({ color: 0xcbd4e1, roughness: 0.65 });
+const railMat = new THREE.MeshStandardMaterial({ color: 0xdce3ec, roughness: 0.35, metalness: 0.5 });
+for (const side of [-1, 1]) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 220), curbMat);
+    curb.position.set(side * 6.45, 0.07, -70);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.24, 220), railMat);
+    rail.position.set(side * 6.95, 0.58, -70);
+    scene.add(curb, rail);
+}
+
+// Double Yellow Center-Left Divider & Solid White Right Edge
+const yellowMat = new THREE.MeshBasicMaterial({ color: 0xf5b700 });
+for (const ox of [-5.28, -5.08]) {
+    const yl = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 220), yellowMat);
+    yl.rotation.x = -Math.PI / 2; yl.position.set(ox, 0.014, -70); scene.add(yl);
+}
+const edgeW = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 220), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+edgeW.rotation.x = -Math.PI / 2; edgeW.position.set(5.22, 0.014, -70); scene.add(edgeW);
+
+// ================= 2. ARCHITECTURAL TREES, ROCKS & LAMPS (TESLA FSD PALETTE) =================
+const treeFoliageMat1 = new THREE.MeshStandardMaterial({ color: 0xb7cbbd, roughness: 0.88 });
+const treeFoliageMat2 = new THREE.MeshStandardMaterial({ color: 0xa6bea9, roughness: 0.88 });
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.9 });
+const rockMat1 = new THREE.MeshStandardMaterial({ color: 0xc2cbd6, roughness: 0.92, flatShading: true });
+const rockMat2 = new THREE.MeshStandardMaterial({ color: 0xb1bcc9, roughness: 0.92, flatShading: true });
+
+function makeTree(isPine, scale) {
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 1.9, 7), trunkMat);
+    trunk.position.y = 0.95; trunk.castShadow = true; g.add(trunk);
+    if (isPine) {
+        [[1.45, 2.2, 2.2, treeFoliageMat1], [1.12, 1.85, 3.25, treeFoliageMat2], [0.74, 1.4, 4.15, treeFoliageMat1]].forEach(([r, h, y, m]) => {
+            const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), m);
+            c.position.y = y; c.castShadow = true; g.add(c);
+        });
+    } else {
+        [[0, 2.8, 0, 1.32, treeFoliageMat1], [-0.68, 2.45, 0.35, 0.86, treeFoliageMat2], [0.72, 2.5, -0.3, 0.9, treeFoliageMat2]].forEach(([x, y, z, r, m]) => {
+            const d = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), m);
+            d.position.set(x, y, z); d.castShadow = true; g.add(d);
+        });
+    }
+    g.scale.setScalar(scale);
+    return g;
+}
+
+function makeRock(scale, alt) {
+    const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 0), alt ? rockMat1 : rockMat2);
+    r.scale.set(scale * 1.3, scale * 0.68, scale * 1.05);
+    r.position.y = scale * 0.28;
+    r.rotation.set(scale * 1.7, scale * 2.9, scale * 0.8);
+    r.castShadow = true; r.receiveShadow = true;
+    return r;
+}
+
+const TILE_LEN = 60.0;
+function buildTile() {
+    const tile = new THREE.Group();
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xbac4d1, roughness: 0.6 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+    for (let z = 0; z > -TILE_LEN; z -= 6.0) {
+        for (const lx of [-1.85, 1.85]) {
+            const d = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 2.4), dashMat);
+            d.rotation.x = -Math.PI / 2; d.position.set(lx, 0.015, z); tile.add(d);
+        }
+        for (const rx of [-6.95, 6.95]) {
+            const p = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.65, 0.10), postMat);
+            p.position.set(rx, 0.32, z); tile.add(p);
+        }
+    }
+    for (let z = -6; z > -TILE_LEN; z -= 20.0) {
+        for (const s of [-1, 1]) {
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 5.6, 8), postMat);
+            pole.position.set(s * 7.65, 2.8, z);
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.07, 0.07), postMat);
+            arm.position.set(s * 6.95, 5.55, z);
+            const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.18), lampMat);
+            bulb.position.set(s * 6.3, 5.49, z);
+            tile.add(pole, arm, bulb);
+        }
+    }
+
+    let seed = 108;
+    const rand = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+    for (let z = -2; z > -TILE_LEN; z -= 5.0) {
+        for (const s of [-1, 1]) {
+            const tree = makeTree(rand() > 0.45, 0.85 + rand() * 0.65);
+            tree.position.set(s * (9.5 + rand() * 8.5), 0, z + (rand() - 0.5) * 2.8);
+            tree.rotation.y = rand() * Math.PI * 2;
+            tile.add(tree);
+
+            if (rand() > 0.38) {
+                const bgTree = makeTree(true, 1.05 + rand() * 0.75);
+                bgTree.position.set(s * (19.0 + rand() * 14.0), 0, z - 1.5);
+                tile.add(bgTree);
+            }
+            if (rand() > 0.28) {
+                const rock = makeRock(0.45 + rand() * 0.9, rand() > 0.5);
+                rock.position.x = s * (7.8 + rand() * 4.5);
+                rock.position.z = z + (rand() - 0.5) * 3.8;
+                tile.add(rock);
+            }
+        }
+    }
+    return tile;
+}
+const tileA = buildTile(), tileB = buildTile();
+tileA.position.z = 12; tileB.position.z = 12 - TILE_LEN;
+scene.add(tileA, tileB);
+
+// Occupancy 3D Grid + Live Depth Horizon Columns
+const occGroup = new THREE.Group();
+const occGrid = new THREE.GridHelper(64, 36, 0x007aff, 0x94a3b8);
+occGrid.position.set(0, 0.025, -22);
+occGroup.add(occGrid);
+const depthBars = [];
+for (let i = 0; i < 20; i++) {
+    const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.82, 1.0, 0.82),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.62 })
+    );
+    bar.position.set(-11.5 + i * 1.21, 0.5, -24);
+    occGroup.add(bar); depthBars.push(bar);
+}
+occGroup.visible = false;
+scene.add(occGroup);
+
+// ================= 3. GLOWING ANIMATED TESLA FSD PATH RIBBON =================
+const RIBBON_SEGS = 13;
+const ribbonGeo = new THREE.BufferGeometry();
+const ribbonPos = new Float32Array((RIBBON_SEGS + 1) * 2 * 3);
+const ribbonUVs = new Float32Array((RIBBON_SEGS + 1) * 2 * 2);
+const ribbonIdx = [];
+for (let i = 0; i <= RIBBON_SEGS; i++) {
+    const v = i / RIBBON_SEGS;
+    ribbonUVs[i * 4] = 0; ribbonUVs[i * 4 + 1] = v;
+    ribbonUVs[i * 4 + 2] = 1; ribbonUVs[i * 4 + 3] = v;
+}
+for (let i = 0; i < RIBBON_SEGS; i++) {
+    const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+    ribbonIdx.push(a, c, b, b, c, d);
+}
+ribbonGeo.setAttribute('position', new THREE.BufferAttribute(ribbonPos, 3));
+ribbonGeo.setAttribute('uv', new THREE.BufferAttribute(ribbonUVs, 2));
+ribbonGeo.setIndex(ribbonIdx);
+
+const ribbonMat = new THREE.MeshBasicMaterial({
+    color: 0x007aff, map: ribbonTex, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false
+});
+const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
+scene.add(ribbonMesh);
+
+function updateRibbon(pathPts) {
+    if (!pathPts || pathPts.length < 2) return;
+    const pos = ribbonGeo.attributes.position.array;
+    const halfW = 0.88;
+    for (let i = 0; i <= RIBBON_SEGS; i++) {
+        const pt = pathPts[Math.min(i, pathPts.length - 1)];
+        const x = pt[0], z = -pt[1], idx = i * 6;
+        pos[idx] = x - halfW; pos[idx + 1] = 0.035; pos[idx + 2] = z;
+        pos[idx + 3] = x + halfW; pos[idx + 4] = 0.035; pos[idx + 5] = z;
+    }
+    ribbonGeo.attributes.position.needsUpdate = true;
+}
+
+// Forward Vision Proximity Arcs (Tesla Bumper Waves)
+const radarWaves = [];
+for (let k = 0; k < 2; k++) {
+    const rm = new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false });
+    const arc = new THREE.Mesh(new THREE.RingGeometry(2.35 + k * 0.7, 2.58 + k * 0.7, 36, 1, Math.PI * 0.22, Math.PI * 0.56), rm);
+    arc.rotation.x = -Math.PI / 2; arc.rotation.z = Math.PI; arc.position.set(0, 0.045, -1.7);
+    scene.add(arc); radarWaves.push({ mesh: arc, mat: rm });
+}
+
+// ================= 4. SLEEK TESLA MODEL 3 / TRAFFIC VEHICLES =================
+function createTeslaCar(colorHex = 0xffffff, isEgo = false, scale = [1, 1, 1]) {
+    const g = new THREE.Group();
+
+    const sh = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.85, 5.45),
+        new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
+    );
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; g.add(sh);
+
+    const paint = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.16, metalness: isEgo ? 0.38 : 0.25 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.05, metalness: 0.92 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+
+    // Lower sleek body
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.48, 4.48), paint);
+    body.position.set(0, 0.52, 0); body.castShadow = true; g.add(body);
+
+    // Aerodynamic nose & trunk taper
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.14, 1.48), paint);
+    hood.position.set(0, 0.77, -1.42); hood.rotation.x = 0.09; g.add(hood);
+    const trunk = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.14, 0.95), paint);
+    trunk.position.set(0, 0.80, 1.66); trunk.rotation.x = -0.07; g.add(trunk);
+
+    // Panoramic dark glass cabin
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.46, 2.18), glass);
+    cabin.position.set(0, 0.99, 0.18); cabin.castShadow = true; g.add(cabin);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.06, 1.46), glass);
+    roof.position.set(0, 1.23, 0.20); g.add(roof);
+
+    // LED DRL & Tail Light Bar
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (const sx of [-0.66, 0.66]) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.09, 0.06), hlMat);
+        hl.position.set(sx, 0.62, -2.25); g.add(hl);
+    }
+    const tailMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.10, 0.06), tailMat);
+    tail.position.set(0, 0.66, 2.25); g.add(tail);
+
+    // Amber Turn Signals
+    const sigLMat = new THREE.MeshBasicMaterial({ color: 0xff9f0a, transparent: true, opacity: 0.0 });
+    const sigRMat = new THREE.MeshBasicMaterial({ color: 0xff9f0a, transparent: true, opacity: 0.0 });
+    const sigL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.12), sigLMat);
+    sigL.position.set(-0.82, 0.66, 2.24);
+    const sigR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.12), sigRMat);
+    sigR.position.set(0.82, 0.66, 2.24);
+    g.add(sigL, sigR);
+
+    // Subtle Headlight Ground Glow Cone (Ego Car)
+    if (isEgo) {
+        const beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
+        const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 9.0), beamMat);
+        beam.rotation.x = -Math.PI / 2; beam.position.set(0, 0.028, -6.8);
+        g.add(beam);
+        g.userData.beamMat = beamMat;
+    }
+
+    // Mirrors + 4 Aero Wheels
+    for (const sx of [-1.0, 1.0]) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.14), paint);
+        m.position.set(sx, 0.88, -0.56); g.add(m);
+    }
+    const tireGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 20); tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.26, 12); rimGeo.rotateZ(Math.PI / 2);
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.22, metalness: 0.85 });
+    for (const [wx, wz] of [[-0.89, -1.36], [0.89, -1.36], [-0.89, 1.36], [0.89, 1.36]]) {
+        const t = new THREE.Mesh(tireGeo, trim); t.position.set(wx, 0.34, wz);
+        const r = new THREE.Mesh(rimGeo, rimMat); r.position.set(wx, 0.34, wz);
+        g.add(t, r);
+    }
+
+    g.scale.set(scale[0], scale[1], scale[2]);
+    g.userData.bodyMat = paint; g.userData.tailMat = tailMat;
+    g.userData.sigLMat = sigLMat; g.userData.sigRMat = sigRMat;
+    return g;
+}
+
+function makeBadgeSprite(text, bg) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 60;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(10, 6, 236, 48, 24); ctx.fill();
+    ctx.font = '700 24px -apple-system, system-ui, sans-serif';
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 128, 31);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+    sp.scale.set(2.6, 0.62, 1);
+    return sp;
+}
+
+const egoCar = createTeslaCar(0xffffff, true);
+scene.add(egoCar);
+
+const actorsGroup = new THREE.Group();
+scene.add(actorsGroup);
+let trackedActors = [];
+
+function sync3DActors(objects) {
+    trackedActors.forEach(a => a.matched = false);
+    for (const o of objects) {
+        const tz = -Math.max(3.4, o.z);
+        let best = null, bestD = 5.0;
+        for (const a of trackedActors) {
+            if (a.matched || a.kind !== o.type) continue;
+            const d = Math.hypot(a.tx - o.x, a.tz - tz);
+            if (d < bestD) { bestD = d; best = a; }
+        }
+        if (!best) {
+            const isBig = o.type === 'truck' || o.type === 'bus';
+            const sc = isBig ? [1.28, 1.65, 1.48] : (o.type === 'moto' || o.type === 'bike' ? [0.46, 0.82, 0.50] : [1, 1, 1]);
+            const mesh = createTeslaCar(0xe5eaf0, false, sc);
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(1.75, 2.08, 36),
+                new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false })
+            );
+            ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
+            mesh.add(ring); mesh.userData.ring = ring;
+            mesh.position.set(o.x, 0, tz);
+            actorsGroup.add(mesh);
+            best = { mesh, kind: o.type, tx: o.x, tz, missed: 0, matched: true };
+            trackedActors.push(best);
+        }
+        best.matched = true; best.missed = 0; best.tx = o.x; best.tz = tz;
+
+        const m = best.mesh;
+        const col = o.status === 'DANGER' ? 0xff453a : (o.status === 'WARN' ? 0xff9f0a : (sceneMode === 'OCCUPANCY' ? 0x007aff : 0xe8edf4));
+        m.userData.bodyMat.color.setHex(col);
+        m.userData.ring.material.opacity = o.status === 'DANGER' ? 0.78 : (o.status === 'WARN' ? 0.40 : 0.0);
+        m.userData.ring.material.color.setHex(o.status === 'DANGER' ? 0xff3b30 : 0xff9f0a);
+
+        const tag = `${o.label.toUpperCase()} • ${o.dist_m.toFixed(1)}m`;
+        if (m.userData.lastTag !== tag) {
+            if (m.userData.labelSprite) m.remove(m.userData.labelSprite);
+            const bg = o.status === 'DANGER' ? 'rgba(255,59,48,0.92)' : (o.status === 'WARN' ? 'rgba(245,158,11,0.90)' : 'rgba(15,23,42,0.75)');
+            const sp = makeBadgeSprite(tag, bg); sp.position.set(0, 2.1, 0);
+            m.add(sp); m.userData.labelSprite = sp; m.userData.lastTag = tag;
+        }
+    }
+    trackedActors = trackedActors.filter(a => {
+        if (!a.matched) a.missed++;
+        if (a.missed > 3) { actorsGroup.remove(a.mesh); return false; }
+        return true;
+    });
+}
+
+// ================= 5. CAMERA PRESETS, IPAD MULTI-TOUCH & INERTIAL ORBIT =================
+const CAM_PRESETS = {
+    1: { yaw: 0.0,   pitch: 0.30, dist: 12.0, targetZ: -6.5 },
+    2: { yaw: 0.0,   pitch: 1.48, dist: 28.0, targetZ: -10.0 },
+    3: { yaw: -0.78, pitch: 0.33, dist: 12.8, targetZ: -6.0 },
+    4: { yaw: 0.78,  pitch: 0.33, dist: 12.8, targetZ: -6.0 },
+    5: { yaw: Math.PI, pitch: 0.22, dist: 11.6, targetZ: -2.0 },
+    6: { yaw: 0.0,   pitch: 0.08, dist: 2.3,  targetZ: -13.0 },
+};
+let camCur = { ...CAM_PRESETS[1] }, camTgt = { ...CAM_PRESETS[1] };
+let velYaw = 0, velPitch = 0;
+const activePointers = new Map();
+let pinchStartDist = 0, pinchStartCamDist = 12.0, lastTapTime = 0;
+
+function setCamPreset(n) {
+    if (!CAM_PRESETS[n]) return;
+    camTgt = { ...CAM_PRESETS[n] };
+    velYaw = 0; velPitch = 0;
+    for (let i = 1; i <= 6; i++) document.getElementById('cam-' + i).classList.toggle('active', i === n);
+}
+
+function toggleHud() {
+    document.body.classList.toggle('hud-hidden');
+    document.getElementById('btn-hud').classList.toggle('active', document.body.classList.contains('hud-hidden'));
+}
+
+function getPinchDist() {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
+
+container.addEventListener('pointerdown', e => {
+    container.setPointerCapture(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    velYaw = 0; velPitch = 0;
+
+    if (activePointers.size === 2) {
+        pinchStartDist = getPinchDist();
+        pinchStartCamDist = camTgt.dist;
+    } else if (activePointers.size === 1) {
+        // Double-tap on iPad/touch resets smoothly to Chase view
+        const now = performance.now();
+        if (now - lastTapTime < 280) setCamPreset(1);
+        lastTapTime = now;
+    }
+});
+
+container.addEventListener('pointermove', e => {
+    if (!activePointers.has(e.pointerId)) return;
+    const prev = activePointers.get(e.pointerId);
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 2 && pinchStartDist > 10) {
+        // Smooth 2-finger pinch-to-zoom on iPad
+        const curDist = getPinchDist();
+        const scale = pinchStartDist / Math.max(curDist, 10);
+        camTgt.dist = Math.max(2.2, Math.min(48.0, pinchStartCamDist * scale));
+    } else if (activePointers.size === 1) {
+        const sens = e.pointerType === 'touch' ? 0.0085 : 0.0065;
+        const dYaw = -dx * sens;
+        const dPitch = dy * sens * 0.8;
+        camTgt.yaw += dYaw;
+        camTgt.pitch = Math.max(0.06, Math.min(1.52, camTgt.pitch + dPitch));
+        velYaw = velYaw * 0.5 + dYaw * 0.5;
+        velPitch = velPitch * 0.5 + dPitch * 0.5;
+    }
+});
+
+function onPointerEnd(e) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) pinchStartDist = 0;
+}
+container.addEventListener('pointerup', onPointerEnd);
+container.addEventListener('pointercancel', onPointerEnd);
+
+container.addEventListener('wheel', e => {
+    camTgt.dist = Math.max(2.2, Math.min(48.0, camTgt.dist + e.deltaY * 0.015));
+}, { passive: true });
+window.addEventListener('keydown', e => { if (e.key >= '1' && e.key <= '6') setCamPreset(parseInt(e.key, 10)); });
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ================= 6. TELEMETRY, AUDIO & CONTROLS =================
+let activeSource = 'VIDEO';
+let soundEnabled = false, audioCtx = null, lastBeep = 0;
+let currentAlertLevel = 'SAFE', currentManeuver = 'LANE_KEEP', egoTargetX = 0, egoSteerDeg = 0, simT = 0, curSpeedKmh = 60;
+
+function toggleSound() {
+    soundEnabled = !soundEnabled;
+    document.getElementById('btn-sound').textContent = soundEnabled ? '🔔' : '🔇';
+    document.getElementById('btn-sound').classList.toggle('active', soundEnabled);
+    if (soundEnabled && !audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function playBeep() {
+    if (!soundEnabled || !audioCtx) return;
+    const now = performance.now();
+    if (now - lastBeep < 620) return;
+    lastBeep = now;
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.frequency.value = 920;
+    gain.gain.setValueAtTime(0.11, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.16);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.17);
+}
+
+function getSimTelemetry(t) {
+    const z1 = 20.0 - ((t * 3.1) % 17.0);
+    const z2 = 5.0 + ((t * 1.9) % 26.0);
+    const avoid = z1 < 13.0;
+    const shiftX = avoid ? -3.4 : 0.0;
+    const pts = [];
+    for (let i = 0; i < 14; i++) {
+        const u = i / 13, s = u * u * (3 - 2 * u);
+        pts.push([shiftX * s, 2.0 + u * 22.0]);
+    }
+    const objs = [
+        { id: 1, label: 'car', type: 'car', x: 0.0, z: z1, dist_m: z1, status: z1 < 6.5 ? 'DANGER' : (z1 < 13 ? 'WARN' : 'SAFE') },
+        { id: 2, label: 'truck', type: 'truck', x: 3.6, z: z2, dist_m: z2, status: z2 < 6.5 ? 'DANGER' : (z2 < 13 ? 'WARN' : 'SAFE') },
+    ].sort((a, b) => a.dist_m - b.dist_m);
+    const lvl = z1 < 6.5 ? 'DANGER' : (avoid ? 'WARN' : 'SAFE');
+    return {
+        active_source: 'SIM', ai_fps: 60, infer_ms: 0, warn_dist_m: 13, lanes_found: 2, lane_offset_m: 0.02,
+        maneuver: avoid ? 'AVOID_LEFT' : 'LANE_KEEP',
+        steer_deg: avoid ? -14.0 : 0.0, target_shift_x: shiftX, path_pts: pts,
+        alert_level: lvl,
+        alert_msg: z1 < 6.5 ? `PHANH / NÉ GẤP! CAR (${z1.toFixed(1)}m)` : (avoid ? `NÉ XE SANG TRÁI ⬅ (${z1.toFixed(1)}m)` : 'BÁM LÀN TỰ ĐỘNG'),
+        closest_vehicle: objs[0], vehicle_count: objs.length, objects: objs,
+        depth_profile: Array.from({ length: 20 }, (_, i) => 0.25 + 0.45 * Math.abs(Math.sin(t + i * 0.35))),
+    };
+}
+
+function setSceneMode(m) {
+    sceneMode = m;
+    occGroup.visible = (m === 'OCCUPANCY');
+    document.getElementById('btn-reality').classList.toggle('active', m === 'REALITY');
+    document.getElementById('btn-occ').classList.toggle('active', m === 'OCCUPANCY');
+}
+function toggleNight() {
+    isNight = !isNight;
+    document.body.classList.toggle('night', isNight);
+    document.getElementById('btn-night').classList.toggle('active', isNight);
+    const bg = isNight ? NIGHT_BG : DAY_BG;
+    scene.background.setHex(bg); scene.fog.color.setHex(bg);
+    groundMat.color.setHex(isNight ? 0x0b101b : 0xe8edf3);
+    roadMat.color.setHex(isNight ? 0x161e2e : 0xd9e0ea);
+    treeFoliageMat1.color.setHex(isNight ? 0x1b2936 : 0xb7cbbd);
+    treeFoliageMat2.color.setHex(isNight ? 0x16222e : 0xa6bea9);
+    rockMat1.color.setHex(isNight ? 0x1f2a3a : 0xc2cbd6);
+    rockMat2.color.setHex(isNight ? 0x18212f : 0xb1bcc9);
+    if (egoCar.userData.beamMat) egoCar.userData.beamMat.opacity = isNight ? 0.24 : 0.06;
+}
+function togglePip() {
+    const b = document.getElementById('pip-box'); b.classList.toggle('expanded');
+    document.getElementById('pip-btn').textContent = b.classList.contains('expanded') ? '⤡ Thu nhỏ' : '⤢ Phóng to';
+}
+async function switchSource(src) {
+    activeSource = src;
+    ['VIDEO', 'ESP32_TCP', 'SIM'].forEach(s => document.getElementById('src-' + s).classList.toggle('active', s === src));
+    await fetch('/source/' + src, { method: 'POST' }).catch(() => {});
+}
+async function setScale(mode) {
+    ['ROAD', 'INDOOR'].forEach(s => document.getElementById('scale-' + s).classList.toggle('active', s === mode));
+    await fetch('/scale/' + mode, { method: 'POST' }).catch(() => {});
+}
+async function togglePause() {
+    const r = await fetch('/video/pause', { method: 'POST' }).catch(() => null);
+    if (r && r.ok) { const d = await r.json(); document.getElementById('btn-pause').textContent = d.paused ? '▶' : '⏸'; }
+}
+async function uploadVideo(input) {
+    if (!input.files || !input.files[0]) return;
+    const msg = document.getElementById('upload-msg');
+    msg.textContent = 'Đang tải video lên Orange Pi 6...';
+    const fd = new FormData(); fd.append('file', input.files[0]);
+    try {
+        const r = await fetch('/upload_video', { method: 'POST', body: fd });
+        const d = await r.json();
+        if (r.ok) { msg.textContent = `Đang phát: ${d.video_name}`; switchSource('VIDEO'); }
+        else msg.textContent = d.detail || 'Lỗi upload!';
+    } catch (e) { msg.textContent = 'Lỗi kết nối!'; }
+    input.value = '';
+}
+
+function applyTelemetry(d) {
+    if (!d) return;
+    activeSource = d.active_source || activeSource;
+    ['VIDEO', 'ESP32_TCP', 'SIM'].forEach(s => document.getElementById('src-' + s).classList.toggle('active', s === activeSource));
+    if (d.scale_mode) ['ROAD', 'INDOOR'].forEach(s => document.getElementById('scale-' + s).classList.toggle('active', s === d.scale_mode));
+
+    currentAlertLevel = d.alert_level || 'SAFE';
+    currentManeuver = d.maneuver || 'LANE_KEEP';
+    egoSteerDeg = d.steer_deg || 0;
+    egoTargetX = (d.target_shift_x || 0) * 0.48;
+
+    const closest = d.closest_vehicle;
+    document.getElementById('m-closest').textContent = closest ? `${closest.dist_m.toFixed(1)} m` : '-- m';
+    document.getElementById('m-lanes').textContent = `${d.lanes_found ?? 0}/2 vạch`;
+    document.getElementById('steer-lbl').textContent = `Lái: ${egoSteerDeg.toFixed(1)}°`;
+    document.getElementById('wheel-svg').style.transform = `rotate(${egoSteerDeg * 2.4}deg)`;
+    document.getElementById('veh-cnt').textContent = d.vehicle_count ?? 0;
+    document.getElementById('warn-tag').textContent = `< ${d.warn_dist_m ?? 13}m`;
+    document.getElementById('s-fps3d').textContent = fps3d;
+    document.getElementById('s-fpsai').textContent = d.ai_fps ?? 0;
+    document.getElementById('s-npu').textContent = `${d.infer_ms ?? 0} ms`;
+
+    const pill = document.getElementById('fsd-pill');
+    pill.className = 'fsd-pill ' + currentAlertLevel;
+    document.getElementById('fsd-text').textContent = d.alert_msg || 'BÁM LÀN TỰ ĐỘNG';
+
+    const banner = document.getElementById('alert-banner');
+    banner.className = 'alert-banner ' + (currentAlertLevel === 'SAFE' ? '' : currentAlertLevel);
+    banner.textContent = currentAlertLevel === 'DANGER' ? `🚨 ${d.alert_msg}` : `↪ ${d.alert_msg}`;
+    if (currentAlertLevel === 'DANGER') playBeep();
+
+    const pipTag = document.getElementById('pip-tag');
+    if (activeSource === 'SIM') pipTag.textContent = 'SIMULATION 3D';
+    else if (activeSource === 'VIDEO') pipTag.textContent = d.video_name ? `VIDEO: ${d.video_name}` : 'VIDEO';
+    else pipTag.textContent = d.esp32_connected ? `ESP32 LIVE (${d.esp32_fps} FPS)` : 'WAIT ESP32 :9001';
+
+    ribbonMat.color.setHex(currentAlertLevel === 'DANGER' ? 0xff3b30 : (currentAlertLevel === 'WARN' ? 0x0ea5e9 : 0x007aff));
+    if (d.path_pts && d.path_pts.length) updateRibbon(d.path_pts);
+
+    if (d.depth_profile && d.depth_profile.length === 20) {
+        for (let i = 0; i < 20; i++) {
+            const v = Math.max(0.12, d.depth_profile[i]);
+            depthBars[i].scale.y = v * 4.5; depthBars[i].position.y = v * 2.25;
+            depthBars[i].material.color.setHex(v > 0.72 ? 0xff3b30 : (v > 0.45 ? 0xf59e0b : 0x0ea5e9));
+        }
+    }
+
+    const objs = d.objects || [];
+    document.getElementById('veh-list').innerHTML = objs.length
+        ? objs.map(o => `<div class="veh-row ${o.status}">
+            <span>${o.label.toUpperCase()} (${o.x < -1.8 ? 'Trái' : (o.x > 1.8 ? 'Phải' : 'Giữa')})</span>
+            <b>${o.dist_m.toFixed(1)} m</b>
+          </div>`).join('')
+        : '<div style="font-size:0.75rem;color:var(--muted);">Đường thoáng • Bám làn</div>';
+
+    sync3DActors(objs);
+}
+
+updateRibbon(Array.from({ length: 14 }, (_, i) => [0, 2.0 + i * 1.7]));
+
+setInterval(async () => {
+    if (activeSource === 'SIM') return;
+    try { const r = await fetch('/telemetry'); applyTelemetry(await r.json()); } catch (e) {}
+}, 200);
+
+// ================= 7. 60 FPS RENDER LOOP =================
+let fps3d = 60, frameCnt = 0, fpsT0 = performance.now(), prevT = performance.now();
+
+function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - prevT) / 1000);
+    prevT = now;
+
+    frameCnt++;
+    if (now - fpsT0 >= 1000) { fps3d = frameCnt; frameCnt = 0; fpsT0 = now; }
+
+    // Dynamic FSD speed (slows down smoothly when avoiding / braking)
+    const targetKmh = currentAlertLevel === 'DANGER' ? 22 : (currentAlertLevel === 'WARN' ? 46 : 60);
+    curSpeedKmh += (targetKmh - curSpeedKmh) * 0.04;
+    document.getElementById('speed-num').textContent = Math.round(curSpeedKmh);
+
+    const worldSpeed = curSpeedKmh * 0.25;
+    tileA.position.z += dt * worldSpeed;
+    tileB.position.z += dt * worldSpeed;
+    if (tileA.position.z > 12 + TILE_LEN) tileA.position.z -= TILE_LEN * 2;
+    if (tileB.position.z > 12 + TILE_LEN) tileB.position.z -= TILE_LEN * 2;
+
+    // Scroll glowing chevrons forward along the FSD path!
+    ribbonTex.offset.y -= dt * 1.8;
+
+    if (activeSource === 'SIM') {
+        simT += dt;
+        applyTelemetry(getSimTelemetry(simT));
+    }
+
+    // Ego Car steering & turn signal animation
+    egoCar.position.x += (egoTargetX - egoCar.position.x) * 0.08;
+    egoCar.rotation.y += ((-egoSteerDeg * 0.012) - egoCar.rotation.y) * 0.1;
+
+    const blink = Math.floor(now / 320) % 2 === 0 ? 1.0 : 0.0;
+    egoCar.userData.sigLMat.opacity = currentManeuver === 'AVOID_LEFT' ? blink : 0.0;
+    egoCar.userData.sigRMat.opacity = currentManeuver === 'AVOID_RIGHT' ? blink : 0.0;
+    egoCar.userData.tailMat.color.setHex(currentAlertLevel === 'DANGER' ? 0xff2a2a : 0xb91c1c);
+
+    for (const a of trackedActors) {
+        a.mesh.position.x += (a.tx - a.mesh.position.x) * 0.14;
+        a.mesh.position.z += (a.tz - a.mesh.position.z) * 0.14;
+    }
+
+    // Bumper Proximity Waves
+    radarWaves.forEach((w, idx) => {
+        w.mesh.position.x = egoCar.position.x;
+        if (currentAlertLevel === 'DANGER') {
+            w.mat.color.setHex(0xff3b30);
+            w.mat.opacity = 0.28 + 0.50 * Math.abs(Math.sin(now * 0.012 - idx * 0.9));
+        } else if (currentAlertLevel === 'WARN') {
+            w.mat.color.setHex(0x0ea5e9);
+            w.mat.opacity = idx === 0 ? 0.28 : 0.12;
+        } else {
+            w.mat.opacity = 0.0;
+        }
+    });
+
+    // Smooth iOS-style touch inertia when finger lifts
+    if (activePointers.size === 0) {
+        camTgt.yaw += velYaw;
+        camTgt.pitch = Math.max(0.06, Math.min(1.52, camTgt.pitch + velPitch));
+        velYaw *= 0.90;
+        velPitch *= 0.90;
+        if (Math.abs(velYaw) < 0.0002) velYaw = 0;
+        if (Math.abs(velPitch) < 0.0002) velPitch = 0;
+    }
+
+    camCur.yaw += (camTgt.yaw - camCur.yaw) * 0.14;
+    camCur.pitch += (camTgt.pitch - camCur.pitch) * 0.14;
+    camCur.dist += (camTgt.dist - camCur.dist) * 0.14;
+    camCur.targetZ += (camTgt.targetZ - camCur.targetZ) * 0.12;
+
+    const rHoriz = camCur.dist * Math.cos(camCur.pitch);
+    camera.position.set(
+        egoCar.position.x + Math.sin(camCur.yaw) * rHoriz,
+        Math.max(0.6, camCur.dist * Math.sin(camCur.pitch) + 1.25),
+        camCur.targetZ + 6.0 + Math.cos(camCur.yaw) * rHoriz
+    );
+    camera.lookAt(egoCar.position.x * 0.5, 0.85, camCur.targetZ);
+
+    renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

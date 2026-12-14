@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orange Pi 6 + ESP32-S3 — Depth &amp; Distance Lab</title>
+    <style>
+        :root {
+            --bg: #0b0f19;
+            --card: #121826;
+            --card2: #0f1420;
+            --border: #232d42;
+            --text: #e2e8f0;
+            --muted: #94a3b8;
+            --blue: #3b82f6;
+            --cyan: #38bdf8;
+            --green: #22c55e;
+            --amber: #f59e0b;
+            --red: #ef4444;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+            padding: 14px;
+        }
+        .wrap { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+        /* Header */
+        .header {
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+            background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px;
+        }
+        .header-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+        h1 { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: 0.2px; }
+        .badge {
+            font-size: 0.74rem; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+            background: #1e293b; color: var(--muted); border: 1px solid var(--border);
+        }
+        .badge.ok { background: #052e16; color: #4ade80; border-color: #166534; }
+        .badge.warn { background: #451a03; color: #fbbf24; border-color: #92400e; }
+        .badge.err { background: #450a0a; color: #f87171; border-color: #991b1b; }
+
+        .header-metrics { display: flex; gap: 14px; font-size: 0.8rem; color: var(--muted); flex-wrap: wrap; }
+        .header-metrics b { color: var(--cyan); font-variant-numeric: tabular-nums; }
+
+        /* Main 2-column grid */
+        .main-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(330px, 1fr); gap: 12px; align-items: start; }
+        @media (max-width: 1024px) { .main-grid { grid-template-columns: 1fr; } }
+
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+        .card-title {
+            font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px;
+            color: var(--muted); display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
+        }
+
+        /* Video area */
+        .video-wrap {
+            position: relative; background: #000; border-radius: 8px; overflow: hidden;
+            border: 1px solid var(--border); cursor: crosshair; user-select: none;
+        }
+        .video-wrap img { width: 100%; display: block; }
+        .video-hint {
+            position: absolute; bottom: 8px; left: 10px; background: rgba(11, 15, 25, 0.78);
+            color: #cbd5e1; font-size: 0.74rem; padding: 4px 9px; border-radius: 6px;
+            border: 1px solid rgba(148, 163, 184, 0.25); pointer-events: none;
+        }
+
+        /* Controls bar */
+        .toolbar { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+        .btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .row-label { font-size: 0.74rem; color: var(--muted); min-width: 72px; font-weight: 600; }
+        button {
+            background: #1a2234; color: #cbd5e1; border: 1px solid #303d56; padding: 6px 11px;
+            border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; transition: 0.15s;
+        }
+        button:hover { border-color: var(--cyan); color: #fff; }
+        button.active { background: var(--blue); border-color: #60a5fa; color: #fff; }
+        button.danger { background: #3f1219; border-color: #7f1d1d; color: #fca5a5; }
+        button.danger:hover { background: #7f1d1d; color: #fff; }
+        button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+        button.primary:hover { background: #0369a1; }
+
+        /* Right panel stack */
+        .side-stack { display: flex; flex-direction: column; gap: 12px; }
+
+        /* Big Distance Readout */
+        .dist-hero {
+            display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+            background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+        }
+        .dist-main { font-size: 2.35rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+        .dist-main.SAFE { color: var(--green); }
+        .dist-main.WARN { color: var(--amber); }
+        .dist-main.DANGER { color: var(--red); }
+        .dist-sub { text-align: right; font-size: 0.8rem; color: var(--muted); line-height: 1.5; }
+        .dist-sub b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+        /* 3-Zone Radar */
+        .radar-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .zone {
+            background: var(--card2); border: 1px solid var(--border); border-radius: 8px;
+            padding: 9px 8px; text-align: center; transition: border-color 0.2s;
+        }
+        .zone.DANGER { border-color: var(--red); background: rgba(239, 68, 68, 0.08); }
+        .zone.WARN { border-color: var(--amber); background: rgba(245, 158, 11, 0.08); }
+        .zone.SAFE { border-color: #166534; }
+        .zone-name { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+        .zone-val { font-size: 1.15rem; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; }
+        .zone.DANGER .zone-val { color: var(--red); }
+        .zone.WARN .zone-val { color: var(--amber); }
+        .zone.SAFE .zone-val { color: var(--green); }
+        .zone-tag { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+
+        .slider-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            margin-top: 10px; font-size: 0.78rem; color: var(--muted);
+        }
+        .slider-row input { flex: 1; accent-color: var(--amber); }
+
+        /* Calibration & Accuracy Test */
+        .input-row { display: flex; gap: 6px; align-items: center; }
+        input[type="number"] {
+            flex: 1; background: var(--card2); border: 1px solid #334155; color: var(--text);
+            border-radius: 6px; padding: 7px 10px; font-size: 0.84rem; min-width: 0;
+        }
+        .calib-help { font-size: 0.76rem; color: var(--muted); line-height: 1.45; margin-bottom: 8px; }
+        .calib-pts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .chip {
+            background: #1e293b; border: 1px solid #334155; border-radius: 999px;
+            padding: 3px 9px; font-size: 0.75rem; font-variant-numeric: tabular-nums;
+        }
+        .chip b { color: var(--cyan); }
+        .msg { font-size: 0.75rem; color: #93c5fd; margin-top: 6px; min-height: 16px; }
+
+        /* Tables */
+        table { width: 100%; border-collapse: collapse; font-size: 0.78rem; margin-top: 8px; }
+        th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #1e293b; font-variant-numeric: tabular-nums; }
+        th { color: var(--muted); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; }
+        .err-good { color: var(--green); font-weight: 700; }
+        .err-mid { color: var(--amber); font-weight: 700; }
+        .err-bad { color: var(--red); font-weight: 700; }
+
+        .obj-list { display: flex; flex-direction: column; gap: 6px; max-height: 170px; overflow-y: auto; }
+        .obj-item {
+            display: flex; justify-content: space-between; align-items: center;
+            background: var(--card2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px;
+            font-size: 0.82rem;
+        }
+        .obj-item .dist { font-weight: 800; font-variant-numeric: tabular-nums; }
+        .obj-item .dist.DANGER { color: var(--red); }
+        .obj-item .dist.WARN { color: var(--amber); }
+        .obj-item .dist.SAFE { color: var(--green); }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <!-- Top Header -->
+    <div class="header">
+        <div class="header-left">
+            <h1>Orange Pi 6 (CIX NPU) + ESP32-S3 — Depth &amp; Distance Lab</h1>
+            <span id="cam-badge" class="badge err">WAIT ESP32 :9001</span>
+            <span id="calib-badge" class="badge warn">CHƯA CALIB</span>
+        </div>
+        <div class="header-metrics">
+            <span>AI FPS: <b id="m-aifps">0</b></span>
+            <span>Cam FPS: <b id="m-camfps">0</b></span>
+            <span>NPU: <b id="m-infer">0 ms</b></span>
+            <span>CPU: <b id="m-cpu">0%</b></span>
+            <span>Temp: <b id="m-temp">--°C</b></span>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="main-grid">
+        <!-- Left: Interactive Video & Controls -->
+        <div class="card">
+            <div class="card-title">
+                <span>Live Depth Stream</span>
+                <span id="provider-text">--</span>
+            </div>
+            <div class="video-wrap" id="video-box" onclick="onVideoClick(event)">
+                <img id="stream" src="/video_feed" alt="Depth Stream"
+                     onerror="setTimeout(()=>{this.src='/video_feed?t='+Date.now()}, 1500)">
+                <div class="video-hint">Click vào bất kỳ điểm nào trên ảnh để đo khoảng cách tại điểm đó</div>
+            </div>
+
+            <div class="toolbar">
+                <div class="btn-row">
+                    <span class="row-label">Chế độ AI:</span>
+                    <button id="mode-DEPTH_OBJ" onclick="setMode('DEPTH_OBJ')">Depth + Vật thể (YOLO)</button>
+                    <button id="mode-DEPTH" onclick="setMode('DEPTH')">Chỉ Depth (Nhanh nhất)</button>
+                </div>
+                <div class="btn-row">
+                    <span class="row-label">Hiển thị:</span>
+                    <button id="view-SIDE_BY_SIDE" onclick="setView('SIDE_BY_SIDE')">Song song (RGB | Depth)</button>
+                    <button id="view-DEPTH_PIP" onclick="setView('DEPTH_PIP')">Depth + PiP</button>
+                    <button id="view-OVERLAY" onclick="setView('OVERLAY')">Phủ mờ (Overlay)</button>
+                    <button onclick="resetCenter()" style="margin-left:auto;">Đưa tâm về giữa</button>
+                </div>
+                <div class="btn-row">
+                    <span class="row-label">Bảng màu:</span>
+                    <button id="cmap-INFERNO" onclick="setCmap('INFERNO')">Inferno</button>
+                    <button id="cmap-TURBO" onclick="setCmap('TURBO')">Turbo</button>
+                    <button id="cmap-MAGMA" onclick="setCmap('MAGMA')">Magma</button>
+                    <button id="cmap-JET" onclick="setCmap('JET')">Jet</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Distance Readout, Radar, Calibration, Verification -->
+        <div class="side-stack">
+            <!-- 1. Probe Distance -->
+            <div class="card">
+                <div class="card-title">
+                    <span>Khoảng cách tại tâm ngắm</span>
+                    <span id="probe-xy">Tâm: (50%, 50%)</span>
+                </div>
+                <div class="dist-hero">
+                    <div>
+                        <div id="probe-dist" class="dist-main SAFE">-- cm</div>
+                        <div style="font-size:0.78rem;color:var(--muted);margin-top:4px;" id="probe-m">-- m</div>
+                    </div>
+                    <div class="dist-sub">
+                        <div>Raw MiDaS: <b id="probe-raw">--</b></div>
+                        <div>Tức thời: <b id="probe-raw-inst">--</b></div>
+                        <div id="probe-note" style="color:#fbbf24;">Chưa hiệu chuẩn</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. 3-Zone Obstacle Radar -->
+            <div class="card">
+                <div class="card-title">
+                    <span>Radar vật cản 3 vùng (Gần nhất)</span>
+                    <span>Ngưỡng: <b id="warn-lbl" style="color:#fbbf24;">60 cm</b></span>
+                </div>
+                <div class="radar-grid">
+                    <div class="zone SAFE" id="z-left">
+                        <div class="zone-name">Trái</div>
+                        <div class="zone-val" id="z-left-v">--</div>
+                        <div class="zone-tag" id="z-left-s">--</div>
+                    </div>
+                    <div class="zone SAFE" id="z-center">
+                        <div class="zone-name">Giữa</div>
+                        <div class="zone-val" id="z-center-v">--</div>
+                        <div class="zone-tag" id="z-center-s">--</div>
+                    </div>
+                    <div class="zone SAFE" id="z-right">
+                        <div class="zone-name">Phải</div>
+                        <div class="zone-val" id="z-right-v">--</div>
+                        <div class="zone-tag" id="z-right-s">--</div>
+                    </div>
+                </div>
+                <div class="slider-row">
+                    <span>Ngưỡng cảnh báo gần:</span>
+                    <input type="range" id="warn-slider" min="20" max="200" step="5" value="60" oninput="onWarnSlide(this.value)">
+                </div>
+            </div>
+
+            <!-- 3. Calibration & Accuracy Verification -->
+            <div class="card">
+                <div class="card-title">
+                    <span>Hiệu chuẩn thước đo &amp; Kiểm tra sai số</span>
+                    <button class="danger" style="padding:3px 8px;font-size:0.72rem;" onclick="clearCalib()">Xóa Calib</button>
+                </div>
+                <div class="calib-help">
+                    MiDaS là depth tương đối. Để đo đúng <b>cm/m</b>: đặt vật trước tâm ngắm ở 2 mốc đã đo bằng thước (vd <b>50 cm</b> và <b>150 cm</b>), nhập số cm rồi bấm <b>Lưu điểm Calib</b>.
+                </div>
+                <div class="input-row">
+                    <input type="number" id="calib-cm" placeholder="Khoảng cách thước (cm), vd 50" min="5" max="1000" step="1">
+                    <button class="primary" onclick="addCalib()">Lưu điểm Calib</button>
+                </div>
+                <div class="calib-pts" id="calib-pts"></div>
+                <div class="msg" id="calib-msg"></div>
+
+                <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+                    <div style="font-size:0.74rem;color:var(--muted);font-weight:700;margin-bottom:6px;text-transform:uppercase;">
+                        Kiểm tra độ chính xác thực tế
+                    </div>
+                    <div class="input-row">
+                        <input type="number" id="verify-cm" placeholder="Nhập khoảng cách thật (cm)" min="5" max="1000" step="1">
+                        <button onclick="recordVerify()">Kiểm tra sai số</button>
+                        <button class="danger" style="padding:7px 9px;" onclick="clearVerify()">Xóa</button>
+                    </div>
+                    <table id="verify-table" style="display:none;">
+                        <thead>
+                            <tr><th>Thước thật</th><th>AI đo</th><th>Lệch</th><th>Sai số</th></tr>
+                        </thead>
+                        <tbody id="verify-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 4. Detected Objects with Distance -->
+            <div class="card">
+                <div class="card-title">
+                    <span>Khoảng cách vật thể (<span id="obj-count">0</span>)</span>
+                    <span>Gần → Xa</span>
+                </div>
+                <div class="obj-list" id="obj-list">
+                    <div style="font-size:0.78rem;color:var(--muted);">Chưa phát hiện vật thể</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentView = 'SIDE_BY_SIDE';
+    let latestStats = null;
+    let verifyLogs = [];
+    let warnTimer = null;
+
+    function fmtDist(cm) {
+        if (!cm || cm <= 0) return '--';
+        return cm >= 100 ? `${(cm / 100).toFixed(2)} m` : `${cm.toFixed(1)} cm`;
+    }
+
+    async function setMode(m) {
+        await fetch('/mode/' + m, { method: 'POST' });
+        updateStats();
+    }
+    async function setView(v) {
+        await fetch('/view/' + v, { method: 'POST' });
+        updateStats();
+    }
+    async function setCmap(c) {
+        await fetch('/colormap/' + c, { method: 'POST' });
+        updateStats();
+    }
+    async function resetCenter() {
+        await fetch('/probe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ x: 0.5, y: 0.5 })
+        });
+        updateStats();
+    }
+
+    function onWarnSlide(val) {
+        document.getElementById('warn-lbl').textContent = val + ' cm';
+        clearTimeout(warnTimer);
+        warnTimer = setTimeout(() => fetch('/warn/' + val, { method: 'POST' }), 100);
+    }
+
+    async function onVideoClick(ev) {
+        const img = document.getElementById('stream');
+        const rect = img.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        let rx = (ev.clientX - rect.left) / rect.width;
+        let ry = (ev.clientY - rect.top) / rect.height;
+
+        // Ở chế độ SIDE_BY_SIDE, ảnh ghép 2 khung (trái RGB, phải Depth)
+        if (currentView === 'SIDE_BY_SIDE') {
+            rx = rx < 0.5 ? (rx * 2.0) : ((rx - 0.5) * 2.0);
+        }
+        rx = Math.max(0.02, Math.min(0.98, rx));
+        ry = Math.max(0.02, Math.min(0.98, ry));
+
+        await fetch('/probe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ x: rx, y: ry })
+        });
+        updateStats();
+    }
+
+    async function addCalib() {
+        const inp = document.getElementById('calib-cm');
+        const msg = document.getElementById('calib-msg');
+        const val = parseFloat(inp.value);
+        if (!val || val < 5) {
+            msg.textContent = 'Nhập khoảng cách hợp lệ (>= 5 cm)!';
+            return;
+        }
+        const res = await fetch('/calib/add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dist_cm: val })
+        });
+        if (res.ok) {
+            msg.textContent = `Đã lưu mốc ${val} cm! ${latestStats?.calibration?.point_count === 0 ? 'Hãy thêm 1 mốc xa hơn (vd 150 cm) để chính xác nhất.' : ''}`;
+            inp.value = '';
+            updateStats();
+        } else {
+            const e = await res.json().catch(() => ({}));
+            msg.textContent = e.detail || 'Lỗi lưu calib!';
+        }
+    }
+
+    async function clearCalib() {
+        await fetch('/calib/clear', { method: 'POST' });
+        document.getElementById('calib-msg').textContent = 'Đã xóa dữ liệu hiệu chuẩn.';
+        updateStats();
+    }
+
+    function recordVerify() {
+        const inp = document.getElementById('verify-cm');
+        const truth = parseFloat(inp.value);
+        if (!truth || truth <= 0 || !latestStats || !latestStats.probe) return;
+        const pred = latestStats.probe.dist_cm;
+        const diff = pred - truth;
+        const pct = Math.abs(diff) / truth * 100.0;
+        verifyLogs.unshift({ truth, pred, diff, pct });
+        if (verifyLogs.length > 8) verifyLogs.pop();
+        renderVerify();
+        inp.value = '';
+    }
+
+    function clearVerify() {
+        verifyLogs = [];
+        renderVerify();
+    }
+
+    function renderVerify() {
+        const tbl = document.getElementById('verify-table');
+        const body = document.getElementById('verify-body');
+        if (!verifyLogs.length) {
+            tbl.style.display = 'none';
+            return;
+        }
+        tbl.style.display = 'table';
+        body.innerHTML = verifyLogs.map(r => {
+            const cls = r.pct <= 10 ? 'err-good' : (r.pct <= 20 ? 'err-mid' : 'err-bad');
+            const sign = r.diff >= 0 ? '+' : '';
+            return `<tr>
+                <td>${r.truth.toFixed(0)} cm</td>
+                <td>${r.pred.toFixed(1)} cm</td>
+                <td>${sign}${r.diff.toFixed(1)} cm</td>
+                <td class="${cls}">${r.pct.toFixed(1)}%</td>
+            </tr>`;
+        }).join('');
+    }
+
+    function updateZone(id, z) {
+        if (!z) return;
+        const el = document.getElementById(id);
+        el.className = 'zone ' + z.status;
+        document.getElementById(id + '-v').textContent = fmtDist(z.dist_cm);
+        const labelMap = { DANGER: 'Rất gần!', WARN: 'Chú ý', SAFE: 'An toàn' };
+        document.getElementById(id + '-s').textContent = labelMap[z.status] || z.status;
+    }
+
+    async function updateStats() {
+        try {
+            const res = await fetch('/stats');
+            const d = await res.json();
+            latestStats = d;
+            currentView = d.view || 'SIDE_BY_SIDE';
+
+            // Header badges & metrics
+            const camBadge = document.getElementById('cam-badge');
+            if (d.cam_connected) {
+                camBadge.textContent = d.cam_client ? `ESP32 LINKED (${d.cam_client})` : (d.cam_source || 'CAM OK');
+                camBadge.className = 'badge ok';
+            } else {
+                camBadge.textContent = `WAIT ${d.cam_source || 'ESP32 :9001'}`;
+                camBadge.className = 'badge err';
+            }
+
+            const cal = d.calibration || {};
+            const calBadge = document.getElementById('calib-badge');
+            if (cal.calibrated) {
+                calBadge.textContent = `ĐÃ CALIB (${cal.point_count} ĐIỂM)`;
+                calBadge.className = 'badge ok';
+            } else {
+                calBadge.textContent = 'CHƯA CALIB (ƯỚC LƯỢNG)';
+                calBadge.className = 'badge warn';
+            }
+
+            document.getElementById('m-aifps').textContent = d.ai_fps ?? 0;
+            document.getElementById('m-camfps').textContent = d.cam_fps ?? 0;
+            document.getElementById('m-infer').textContent = `${d.infer_ms ?? 0} ms`;
+            document.getElementById('m-cpu').textContent = `${d.cpu_percent ?? 0}%`;
+            document.getElementById('m-temp').textContent = `${d.temp_c ?? '--'}°C`;
+            document.getElementById('provider-text').textContent = (d.providers || []).join(' • ');
+
+            // Active buttons
+            ['DEPTH_OBJ', 'DEPTH'].forEach(m => {
+                const b = document.getElementById('mode-' + m);
+                if (b) b.className = d.mode === m ? 'active' : '';
+            });
+            ['SIDE_BY_SIDE', 'DEPTH_PIP', 'OVERLAY'].forEach(v => {
+                const b = document.getElementById('view-' + v);
+                if (b) b.className = d.view === v ? 'active' : '';
+            });
+            ['INFERNO', 'TURBO', 'MAGMA', 'JET'].forEach(c => {
+                const b = document.getElementById('cmap-' + c);
+                if (b) b.className = d.colormap === c ? 'active' : '';
+            });
+
+            // Probe readout
+            const p = d.probe || {};
+            const warnCm = d.warn_cm || 60;
+            const pStatus = p.dist_cm <= warnCm ? 'DANGER' : (p.dist_cm <= warnCm * 2 ? 'WARN' : 'SAFE');
+            const distEl = document.getElementById('probe-dist');
+            distEl.textContent = p.dist_cm ? `${p.dist_cm.toFixed(1)} cm` : '-- cm';
+            distEl.className = 'dist-main ' + pStatus;
+            document.getElementById('probe-m').textContent = p.dist_m ? `≈ ${p.dist_m.toFixed(2)} mét` : '-- m';
+            document.getElementById('probe-raw').textContent = p.raw ?? '--';
+            document.getElementById('probe-raw-inst').textContent = p.raw_instant ?? '--';
+            document.getElementById('probe-xy').textContent = `Tâm: (${Math.round((p.nx || 0.5) * 100)}%, ${Math.round((p.ny || 0.5) * 100)}%)`;
+            const noteEl = document.getElementById('probe-note');
+            if (cal.calibrated) {
+                noteEl.textContent = cal.point_count >= 2 ? 'Đo chuẩn 2+ mốc' : 'Đo 1 mốc (nên thêm mốc 2)';
+                noteEl.style.color = cal.point_count >= 2 ? '#4ade80' : '#fbbf24';
+            } else {
+                noteEl.textContent = 'Chưa calib (chỉ tham khảo)';
+                noteEl.style.color = '#fbbf24';
+            }
+
+            // 3-Zone Radar
+            const z = d.zones || {};
+            updateZone('z-left', z.left);
+            updateZone('z-center', z.center);
+            updateZone('z-right', z.right);
+
+            // Calib points chips
+            const pts = cal.points || [];
+            document.getElementById('calib-pts').innerHTML = pts.length
+                ? pts.map((pt, i) => `<span class="chip">#${i + 1}: <b>${pt.dist_cm} cm</b> ↔ raw ${pt.raw}</span>`).join('')
+                : '<span class="chip" style="color:var(--muted);">Chưa có mốc calib nào</span>';
+
+            // Objects with distance
+            const objs = d.objects || [];
+            document.getElementById('obj-count').textContent = objs.length;
+            document.getElementById('obj-list').innerHTML = objs.length
+                ? objs.map(o => `<div class="obj-item">
+                    <span><b>${o.label}</b> <span style="color:var(--muted);font-size:0.74rem;">(${o.conf}%)</span></span>
+                    <span class="dist ${o.status}">${fmtDist(o.dist_cm)}</span>
+                </div>`).join('')
+                : '<div style="font-size:0.78rem;color:var(--muted);">' + (d.mode === 'DEPTH' ? 'Đang ở chế độ Chỉ Depth (bật Depth + Vật thể để đo từng vật)' : 'Chưa phát hiện vật thể') + '</div>';
+        } catch (e) {}
+    }
+
+    setInterval(updateStats, 450);
+    updateStats();
+</script>
+</body>
+</html>

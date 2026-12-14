@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orange Pi 6 - NPU Vision Benchmark</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #0d1017; color: #e5e7eb; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+        .wrap { width: 100%; max-width: 1160px; display: flex; flex-direction: column; gap: 12px; }
+        .top-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        h2 { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: 0.2px; }
+        .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        button { background: #1a1f2c; color: #cbd5e1; border: 1px solid #334155; padding: 7px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.85rem; transition: 0.15s; }
+        button:hover { border-color: #60a5fa; }
+        button.active { background: #2563eb; border-color: #3b82f6; color: #fff; }
+        .conf-box { display: flex; align-items: center; gap: 6px; background: #1a1f2c; border: 1px solid #334155; padding: 5px 10px; border-radius: 6px; font-size: 0.82rem; }
+        .conf-box input { width: 90px; accent-color: #3b82f6; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
+        .card { background: #151923; border: 1px solid #262d3d; border-radius: 8px; padding: 10px 14px; }
+        .card-title { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.8px; color: #94a3b8; margin-bottom: 8px; font-weight: 700; display: flex; justify-content: space-between; }
+        .kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 12px; font-size: 0.84rem; }
+        .kv { display: flex; justify-content: space-between; border-bottom: 1px dashed #222938; padding-bottom: 3px; }
+        .kv label { color: #94a3b8; }
+        .kv span { color: #60a5fa; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .kv span.good { color: #34d399; }
+        .cores { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 8px; }
+        .core { background: #0f131c; border: 1px solid #222938; border-radius: 4px; padding: 3px 4px; font-size: 0.7rem; text-align: center; }
+        .core-bar { height: 4px; background: #1e293b; border-radius: 2px; overflow: hidden; margin-top: 2px; }
+        .core-fill { height: 100%; background: #3b82f6; }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; min-height: 26px; }
+        .chip { background: #1e293b; border: 1px solid #334155; color: #e2e8f0; padding: 3px 8px; border-radius: 999px; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+        .chip b { color: #60a5fa; }
+        .chip.det { background: #172554; border-color: #2563eb; }
+        .video-box { width: 100%; background: #000; border-radius: 10px; overflow: hidden; border: 1px solid #262d3d; }
+        img { width: 100%; display: block; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="top-bar">
+            <h2>Orange Pi 6 (CIX P1) + ESP32-S3 Cam — NPU Vision</h2>
+            <div class="controls">
+                <div class="conf-box">
+                    <span>Conf: <b id="conf-val">0.40</b></span>
+                    <input id="conf-slider" type="range" min="0.10" max="0.90" step="0.05" value="0.40" oninput="updateConf(this.value)">
+                </div>
+                <button id="btn-seg_depth" class="active" onclick="switchMode('SEG_DEPTH')">HumanSeg + MiDaS 3D</button>
+                <button id="btn-seg" onclick="switchMode('SEG')">HumanSeg Bokeh</button>
+                <button id="btn-depth" onclick="switchMode('DEPTH')">MiDaS Depth 3D</button>
+                <button id="btn-dual" onclick="switchMode('DUAL')">Detect + Pose</button>
+                <button id="btn-pose" onclick="switchMode('POSE')">Pose</button>
+                <button id="btn-noe" onclick="switchMode('NOE')">Detect</button>
+                <button id="btn-cpu" onclick="switchMode('CPU')">CPU</button>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <div class="card-title"><span>AI Inference &amp; Pipeline</span><span id="provider-badge">--</span></div>
+                <div class="kv-grid">
+                    <div class="kv"><label>Mode</label><span id="mode" class="good">--</span></div>
+                    <div class="kv"><label>Model</label><span id="model">--</span></div>
+                    <div class="kv"><label>Stream AI FPS</label><span id="aifps" class="good">--</span></div>
+                    <div class="kv"><label>Cam FPS</label><span id="camfps">--</span></div>
+                    <div class="kv"><label>Camera Source</label><span id="camsrc">--</span></div>
+                    <div class="kv"><label>Max AI FPS (1000/avg)</label><span id="theofps" class="good">--</span></div>
+                    <div class="kv"><label>Model Load</label><span id="loadms">--</span></div>
+                    <div class="kv"><label>Infer (cur / avg)</label><span id="infer">--</span></div>
+                    <div class="kv"><label>Infer (min / max)</label><span id="infer-mm">--</span></div>
+                    <div class="kv"><label>Pre / Post ms</label><span id="prepost">--</span></div>
+                    <div class="kv"><label>Total AI / JPEG ms</label><span id="totenc">--</span></div>
+                    <div class="kv"><label>Input Shape</label><span id="shape">--</span></div>
+                    <div class="kv"><label>Frame / Total</label><span id="frameinfo">--</span></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title"><span>System, CPU &amp; NPU Hardware</span><span id="loadavg">--</span></div>
+                <div class="kv-grid">
+                    <div class="kv"><label>CPU Total</label><span id="cpu">--</span></div>
+                    <div class="kv"><label>CPU Freq</label><span id="cpufreq">--</span></div>
+                    <div class="kv"><label>RAM</label><span id="ram">--</span></div>
+                    <div class="kv"><label>Swap</label><span id="swap">--</span></div>
+                </div>
+                <div class="cores" id="cores"></div>
+                <div class="chips" id="npuhw" style="margin-top:8px;"></div>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <div class="card-title"><span>Live Detections (<span id="objs">0</span>)</span><span>Label • Conf • BBox</span></div>
+                <div class="chips" id="det-list"><span class="chip">Chưa phát hiện vật thể</span></div>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>Thermal Zones (°C)</span><span id="temp-main">--</span></div>
+                <div class="chips" id="thermals"></div>
+            </div>
+        </div>
+
+        <div class="video-box">
+            <img id="stream" src="/video_feed" alt="YOLO Stream" onerror="setTimeout(()=>{this.src='/video_feed?t='+Date.now()}, 1500)">
+        </div>
+    </div>
+
+    <script>
+        async function switchMode(m) {
+            document.getElementById('mode').textContent = 'Loading...';
+            await fetch('/mode/' + m, { method: 'POST' });
+            updateStats();
+        }
+        let confTimer = null;
+        function updateConf(v) {
+            document.getElementById('conf-val').textContent = parseFloat(v).toFixed(2);
+            clearTimeout(confTimer);
+            confTimer = setTimeout(() => fetch('/conf/' + v, { method: 'POST' }), 120);
+        }
+        async function updateStats() {
+            try {
+                const res = await fetch('/stats');
+                const d = await res.json();
+                document.getElementById('mode').textContent = d.mode;
+                document.getElementById('provider-badge').textContent = (d.providers || []).join(' → ');
+                document.getElementById('model').textContent = `${d.model_name} (${d.model_size_mb} MB)`;
+                document.getElementById('aifps').textContent = d.ai_fps;
+                document.getElementById('camfps').textContent = d.cam_fps;
+                const camEl = document.getElementById('camsrc');
+                if (d.cam_connected) {
+                    camEl.textContent = d.cam_client ? `ESP32 (${d.cam_client})` : (d.cam_source || 'Connected');
+                    camEl.className = 'good';
+                } else {
+                    camEl.textContent = `Đang chờ ${d.cam_source || 'ESP32'}...`;
+                    camEl.className = '';
+                }
+                document.getElementById('theofps').textContent = d.theo_fps;
+                document.getElementById('loadms').textContent = `${d.load_ms} ms`;
+                document.getElementById('infer').textContent = `${d.infer_ms} / ${d.infer_avg_ms} ms`;
+                document.getElementById('infer-mm').textContent = `${d.infer_min_ms} / ${d.infer_max_ms} ms`;
+                document.getElementById('prepost').textContent = `${d.pre_ms} / ${d.post_ms} ms`;
+                document.getElementById('totenc').textContent = `${d.total_ai_ms} / ${d.encode_ms} ms`;
+                document.getElementById('shape').textContent = (d.input_shape || []).join('×');
+                document.getElementById('frameinfo').textContent = `${d.frame_kb} KB • #${d.total_frames}`;
+
+                document.getElementById('cpu').textContent = `${d.cpu_percent}%`;
+                document.getElementById('cpufreq').textContent = d.cpu_freq_mhz ? `${d.cpu_freq_mhz} MHz` : 'N/A';
+                document.getElementById('ram').textContent = `${d.ram_used_gb}/${d.ram_total_gb} GB (${d.ram_percent}%)`;
+                document.getElementById('swap').textContent = `${d.swap_used_gb} GB`;
+                document.getElementById('loadavg').textContent = `Load: ${(d.load_avg || []).join(' / ')}`;
+                document.getElementById('temp-main').textContent = `${d.temp_c} °C`;
+
+                ['seg_depth', 'seg', 'depth', 'dual', 'pose', 'noe', 'cpu'].forEach(k => {
+                    document.getElementById('btn-' + k).className = d.mode === k.toUpperCase() ? 'active' : '';
+                });
+
+                document.getElementById('cores').innerHTML = (d.cpu_per_core || []).map((v, i) =>
+                    `<div class="core">C${i}: ${v}%<div class="core-bar"><div class="core-fill" style="width:${Math.min(100, v)}%;background:${v > 80 ? '#ef4444' : v > 50 ? '#f59e0b' : '#3b82f6'}"></div></div></div>`
+                ).join('');
+
+                document.getElementById('npuhw').innerHTML = Object.entries(d.npu_hw || {})
+                    .map(([k, v]) => `<span class="chip">${k}: <b>${v}</b></span>`).join('');
+
+                document.getElementById('thermals').innerHTML = Object.entries(d.thermals || {})
+                    .map(([k, v]) => `<span class="chip">${k}: <b>${v}°C</b></span>`).join('');
+
+                document.getElementById('objs').textContent = d.det_count;
+                const dets = d.detections || [];
+                document.getElementById('det-list').innerHTML = dets.length
+                    ? dets.map(o => `<span class="chip det"><b>${o.label}</b> ${o.conf}% [${o.box.join(',')}]</span>`).join('')
+                    : '<span class="chip">Chưa phát hiện vật thể</span>';
+            } catch (e) {}
+        }
+        setInterval(updateStats, 800);
+        updateStats();
+    </script>
+</body>
+</html>
