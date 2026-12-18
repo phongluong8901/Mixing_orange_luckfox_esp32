@@ -144,6 +144,9 @@ class VideoFileSource:
         self.paused = False
         self.actual_fps = 0.0
         self.source_fps = 24.0
+        self.playback_speed = 1.0
+        self.total_frames = 0
+        self.cur_frame = 0
         self.thread = None
 
     def load(self, path: str):
@@ -153,6 +156,7 @@ class VideoFileSource:
             raise RuntimeError(f"Khong the mo video: {path}")
         fps = new_cap.get(cv2.CAP_PROP_FPS)
         src_fps = fps if (fps and 5.0 <= fps <= 65.0) else 24.0
+        total_f = int(new_cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
 
         with self._cap_lock:
             old_cap = self.cap
@@ -160,13 +164,34 @@ class VideoFileSource:
             self.video_path = path
             self.video_name = os.path.basename(path)
             self.source_fps = src_fps
+            self.total_frames = max(0, total_f)
+            self.cur_frame = 0
             self.paused = False
             if old_cap is not None:
                 old_cap.release()
 
         with self.cond:
             self.cond.notify_all()
-        print(f"[VideoFileSource] Da nap video: {self.video_name} ({self.source_fps:.1f} FPS)")
+        print(f"[VideoFileSource] Da nap video: {self.video_name} ({self.source_fps:.1f} FPS, {self.total_frames} frames)")
+
+    def seek(self, ratio: float):
+        ratio = max(0.0, min(0.995, float(ratio)))
+        with self._cap_lock:
+            if self.cap is not None and self.total_frames > 0:
+                target = int(ratio * self.total_frames)
+                self.cap.set(cv2.CAP_PROP_POS_FRAMES, target)
+                self.cur_frame = target
+
+    def seek_delta(self, delta_s: float):
+        with self._cap_lock:
+            if self.cap is not None and self.total_frames > 0:
+                step = int(float(delta_s) * max(1.0, self.source_fps))
+                target = max(0, min(self.total_frames - 1, self.cur_frame + step))
+                self.cap.set(cv2.CAP_PROP_POS_FRAMES, target)
+                self.cur_frame = target
+
+    def set_speed(self, speed: float):
+        self.playback_speed = float(max(0.5, min(2.0, speed)))
 
     def start(self):
         self.running = True
@@ -195,8 +220,13 @@ class VideoFileSource:
                             self.cap.release()
                             self.cap = cv2.VideoCapture(self.video_path)
                     elif self.source_fps > 35.0:
+                        # Video 50/60fps 1080p: bo 2 frame xen ke (~16-20 FPS dung toc do 1x, giam tai giai ma CPU)
                         self.cap.grab()
-                target_dt = (2.0 / self.source_fps) if self.source_fps > 35.0 else (1.0 / max(5.0, min(30.0, self.source_fps)))
+                        self.cap.grab()
+                    if ret:
+                        self.cur_frame = int(self.cap.get(cv2.CAP_PROP_POS_FRAMES) or self.cur_frame)
+                base_dt = (3.0 / self.source_fps) if self.source_fps > 35.0 else (1.0 / max(5.0, min(25.0, self.source_fps)))
+                target_dt = base_dt / max(0.5, self.playback_speed)
 
             if not has_cap:
                 time.sleep(0.05)
@@ -269,6 +299,15 @@ class MultiSourceManager:
         self.video.paused = not self.video.paused
         return self.video.paused
 
+    def seek_video(self, ratio: float):
+        self.video.seek(ratio)
+
+    def seek_delta(self, delta_s: float):
+        self.video.seek_delta(delta_s)
+
+    def set_speed(self, speed: float):
+        self.video.set_speed(speed)
+
     def get_next_frame(self, timeout: float = 0.25):
         src = self.active_source
         if src == "VIDEO":
@@ -283,6 +322,10 @@ class MultiSourceManager:
         return None
 
     def get_status(self) -> dict:
+        fps = max(1.0, self.video.source_fps)
+        dur_s = round(self.video.total_frames / fps, 1) if self.video.total_frames > 0 else 0.0
+        pos_s = round(self.video.cur_frame / fps, 1) if self.video.total_frames > 0 else 0.0
+        prog = round(self.video.cur_frame / self.video.total_frames, 4) if self.video.total_frames > 0 else 0.0
         return {
             "active_source": self.active_source,
             "esp32_connected": self.esp32.connected,
@@ -291,6 +334,10 @@ class MultiSourceManager:
             "video_name": self.video.video_name,
             "video_fps": self.video.actual_fps,
             "video_paused": self.video.paused,
+            "video_speed": self.video.playback_speed,
+            "video_pos_s": pos_s,
+            "video_dur_s": dur_s,
+            "video_progress": prog,
         }
 
     def stop(self):

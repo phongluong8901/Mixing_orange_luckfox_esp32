@@ -40,8 +40,17 @@ class FSDPipeline:
             try:
                 rgb_vis, depth_vis = self.ai_manager.process_frame(frame)
                 t_enc = time.perf_counter()
-                ok1, jpg1 = cv2.imencode(".jpg", rgb_vis, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality])
-                ok2, jpg2 = cv2.imencode(".jpg", depth_vis, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+                # Thu nho PiP ve 480px va nen JPEG 72 de giam 50% bang thong Wi-Fi -> xem cuc muot
+                h, w = rgb_vis.shape[:2]
+                if w > 480:
+                    rgb_send = cv2.resize(rgb_vis, (480, int(h * 480 / w)), interpolation=cv2.INTER_AREA)
+                else:
+                    rgb_send = rgb_vis
+                ok1, jpg1 = cv2.imencode(".jpg", rgb_send, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
+                ok2, jpg2 = False, None
+                if (self.total_frames % 2 == 0) or (self._latest_depth_jpg is None):
+                    depth_small = cv2.resize(depth_vis, (160, 90), interpolation=cv2.INTER_AREA)
+                    ok2, jpg2 = cv2.imencode(".jpg", depth_small, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
                 self.encode_ms = round((time.perf_counter() - t_enc) * 1000.0, 1)
                 if not ok1:
                     continue

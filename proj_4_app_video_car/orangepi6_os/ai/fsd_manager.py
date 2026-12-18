@@ -62,8 +62,8 @@ class LaneTracker:
         left_pts = []
         right_pts = []
         if lines is not None:
-            for l in lines:
-                x1, y1, x2, y2 = l[0]
+            for x1, y1, x2, y2 in lines.reshape(-1, 4):
+                x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
                 if abs(x2 - x1) < 2:
                     continue
                 slope = (y2 - y1) / float(x2 - x1)
@@ -171,7 +171,16 @@ class FSDManager:
         self._prev_closest_dist = None
         self._prev_t = time.time()
         self.closing_speed_mps = 0.0
+        self.ttc_s = None
+        self.blind_left = False
+        self.blind_right = False
+        self.dist_history = deque(maxlen=50)
         self.depth_profile = [0.0] * 20
+
+        # Persistent 3D Vehicle Tracker (track_id, smooth x/z, vx/vz, yaw, direction)
+        self._tracks = {}
+        self._next_track_id = 1
+        self._last_track_t = time.time()
 
         self._load_engines()
 
@@ -237,6 +246,94 @@ class FSDManager:
         else:
             dist = d_geo
         return float(np.clip(dist, 2.0, 46.0))
+
+    def _update_tracks(self, raw_objects: list, now: float) -> list:
+        """Theo doi tung xe lien tuc theo ID, lam muot (x, z), tinh van toc (vx, vz) & huong di chuyen."""
+        dt = float(np.clip(now - self._last_track_t, 0.03, 0.5))
+        self._last_track_t = now
+
+        used_tracks = set()
+        tracked_out = []
+
+        for o in raw_objects:
+            best_tid = None
+            best_d = 4.2
+            for tid, tr in self._tracks.items():
+                if tid in used_tracks or tr["type"] != o["type"]:
+                    continue
+                # Du doan vi tri hien tai cua track
+                px = tr["x"] + tr["vx"] * dt
+                pz = tr["z"] + tr["vz"] * dt
+                d = float(np.hypot(px - o["x"], pz - o["z"]))
+                if d < best_d:
+                    best_d = d
+                    best_tid = tid
+
+            if best_tid is None:
+                tid = self._next_track_id
+                self._next_track_id += 1
+                self._tracks[tid] = {
+                    "id": tid,
+                    "type": o["type"],
+                    "label": o["label"],
+                    "x": o["x"],
+                    "z": o["z"],
+                    "vx": 0.0,
+                    "vz": 0.0,
+                    "yaw": 0.0,
+                    "dir": "ONCOMING" if o["x"] < -6.2 else "SAME",
+                    "missed": 0,
+                }
+            else:
+                tid = best_tid
+                tr = self._tracks[tid]
+                old_x, old_z = tr["x"], tr["z"]
+                # Lam muot vi tri (EMA) giam rung lac do bbox YOLO
+                alpha_pos = 0.38
+                nx = alpha_pos * o["x"] + (1.0 - alpha_pos) * old_x
+                nz = alpha_pos * o["z"] + (1.0 - alpha_pos) * old_z
+                inst_vx = float(np.clip((nx - old_x) / dt, -6.0, 6.0))
+                inst_vz = float(np.clip((nz - old_z) / dt, -22.0, 14.0))
+                tr["vx"] = 0.25 * inst_vx + 0.75 * tr["vx"]
+                tr["vz"] = 0.25 * inst_vz + 0.75 * tr["vz"]
+                tr["x"] = nx
+                tr["z"] = nz
+                tr["missed"] = 0
+
+                # Xac dinh chieu di chuyen: nguoc chieu (lan ngoai cung trai hoac lao nhanh lai) vs cung chieu
+                if nx < -6.2 or tr["vz"] < -11.5:
+                    tr["dir"] = "ONCOMING"
+                    tr["yaw"] = float(np.pi + np.clip(tr["vx"] * 0.06, -0.22, 0.22))
+                else:
+                    tr["dir"] = "SAME"
+                    # Nghieng mui xe muot khi chuyen lan
+                    tr["yaw"] = float(np.clip(-tr["vx"] * 0.09, -0.28, 0.28))
+
+            used_tracks.add(tid)
+            tr = self._tracks[tid]
+            out_o = dict(o)
+            out_o["id"] = tid
+            out_o["x"] = round(tr["x"], 2)
+            out_o["z"] = round(tr["z"], 2)
+            out_o["dist_m"] = round(tr["z"], 2)
+            out_o["vx"] = round(tr["vx"], 2)
+            out_o["vz"] = round(tr["vz"], 2)
+            out_o["yaw"] = round(tr["yaw"], 3)
+            out_o["dir"] = tr["dir"]
+            tracked_out.append(out_o)
+
+        # Xoa cac track bien mat qua 4 frame
+        stale = []
+        for tid, tr in self._tracks.items():
+            if tid not in used_tracks:
+                tr["missed"] += 1
+                if tr["missed"] > 4:
+                    stale.append(tid)
+        for tid in stale:
+            del self._tracks[tid]
+
+        tracked_out.sort(key=lambda item: item["dist_m"])
+        return tracked_out
 
     def _plan_avoidance(self, objects: list):
         """Lập kế hoạch né xe tự động + quỹ đạo đường cong mượt 3D."""
@@ -380,8 +477,8 @@ class FSDManager:
 
             dist_m = self._estimate_distance_m(bw, orig_w, real_w_m, raw_d_val)
             cx_norm = ((x1 + x2) * 0.5) / orig_w - 0.5
-            lat_scale = 3.0 if self.scale_mode == "INDOOR" else 1.05
-            x_m = float(np.clip(cx_norm * dist_m * lat_scale, -8.5, 8.5))
+            lat_scale = 3.0 if self.scale_mode == "INDOOR" else 1.25
+            x_m = float(np.clip(cx_norm * dist_m * lat_scale, -9.5, 9.5))
 
             is_vehicle = obj_type in VEHICLE_TYPES
             if is_vehicle and dist_m <= self.danger_dist_m:
@@ -403,26 +500,43 @@ class FSDManager:
                 "box": [int(x1), int(y1), int(x2), int(y2)],
             })
 
-        objects.sort(key=lambda o: o["dist_m"])
+        now = time.time()
+        objects = self._update_tracks(objects, now)
         blocking = self._plan_avoidance(objects)
 
         vehicles = [o for o in objects if o["type"] in VEHICLE_TYPES]
         closest = vehicles[0] if vehicles else None
-        now = time.time()
         dt = max(0.05, now - self._prev_t)
         if closest is not None:
             if self._prev_closest_dist is not None:
                 v_close = (self._prev_closest_dist - closest["dist_m"]) / dt
                 self.closing_speed_mps = round(0.35 * v_close + 0.65 * self.closing_speed_mps, 2)
             self._prev_closest_dist = closest["dist_m"]
+            # Time-To-Collision (TTC) khi xe dang lao lai gan (> 0.8 m/s)
+            if self.closing_speed_mps > 0.8:
+                self.ttc_s = round(min(9.9, closest["dist_m"] / self.closing_speed_mps), 1)
+            else:
+                self.ttc_s = None
+            self.dist_history.append(round(closest["dist_m"], 2))
         else:
             self._prev_closest_dist = None
             self.closing_speed_mps = 0.0
+            self.ttc_s = None
+            self.dist_history.append(None)
         self._prev_t = now
 
-        if self.maneuver == "BRAKE" or (closest and closest["dist_m"] <= self.danger_dist_m and blocking):
+        # Canh bao diem mu 2 ben (Blind-Spot Warning)
+        bsw_z = 2.2 if self.scale_mode == "INDOOR" else 9.0
+        self.blind_left = any(-6.2 <= v["x"] <= -1.9 and v["dist_m"] <= bsw_z for v in vehicles)
+        self.blind_right = any(1.9 <= v["x"] <= 6.2 and v["dist_m"] <= bsw_z for v in vehicles)
+
+        ttc_danger = (self.ttc_s is not None and self.ttc_s <= 2.2)
+        if self.maneuver == "BRAKE" or ttc_danger or (closest and closest["dist_m"] <= self.danger_dist_m and blocking):
             alert_level = "DANGER"
-            alert_msg = f"PHANH / NÉ GẤP! {closest['label'].upper()} ({closest['dist_m']:.1f}m)" if closest else "NGUY HIỂM!"
+            if ttc_danger:
+                alert_msg = f"VA CHẠM TRONG {self.ttc_s:.1f}s! PHANH GẤP!"
+            else:
+                alert_msg = f"PHANH / NÉ GẤP! {closest['label'].upper()} ({closest['dist_m']:.1f}m)" if closest else "NGUY HIỂM!"
         elif self.maneuver == "AVOID_LEFT":
             alert_level = "WARN"
             alert_msg = f"NÉ XE SANG TRÁI ⬅ ({blocking[0]['dist_m']:.1f}m)"
@@ -468,6 +582,10 @@ class FSDManager:
             "depth_profile": self.depth_profile,
             "closest_vehicle": self.closest_vehicle,
             "closing_speed_mps": self.closing_speed_mps,
+            "ttc_s": self.ttc_s,
+            "blind_left": self.blind_left,
+            "blind_right": self.blind_right,
+            "dist_history": list(self.dist_history),
             "traffic_light": self.traffic_light,
             "vehicle_count": sum(1 for o in self.latest_objects if o["type"] in VEHICLE_TYPES),
             "objects": self.latest_objects,

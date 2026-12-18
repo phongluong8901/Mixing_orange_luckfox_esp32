@@ -1,5 +1,5 @@
 param(
-    [string]$HostName = "root@192.168.1.11",
+    [string]$HostName = "root@192.168.1.7",
     [string]$RemoteDir = "/root/opi6_vision/proj4_video_car",
     [string]$VenvPath = "/root/opi6_vision/proj2_npu_yolo/.venv",
     [switch]$Run,
@@ -32,6 +32,6 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "Deploy thanh cong!" -ForegroundColor Green
 
 if ($Run) {
-    Write-Host "Dang dung server cu va khoi dong Proj 4 (Tesla FSD 3D) tai http://192.168.1.11:8000 ..." -ForegroundColor Yellow
+    Write-Host "Dang dung server cu va khoi dong Proj 4 (Tesla FSD 3D) tai http://192.168.1.7:8000 ..." -ForegroundColor Yellow
     ssh -t $HostName "fuser -k 8000/tcp 9001/tcp 2>/dev/null || pkill -x uvicorn 2>/dev/null || true; sleep 1; cd $RemoteDir && export LD_LIBRARY_PATH=/usr/share/cix/lib:/usr/share/cix/lib/onnxruntime:`$LD_LIBRARY_PATH && export OPERATOR_PATH=/usr/share/cix/lib/onnxruntime/operator/ && export AIPULIB_PATH=/usr/share/cix/lib/onnxruntime && source $VenvPath/bin/activate && (python -c 'import libnoe' 2>/dev/null || `$HOME/.local/bin/uv pip install /usr/share/cix/pypi/libnoe-*.whl) && (python -c 'import multipart' 2>/dev/null || `$HOME/.local/bin/uv pip install python-multipart) && uvicorn app:app --host 0.0.0.0 --port 8000"
 }

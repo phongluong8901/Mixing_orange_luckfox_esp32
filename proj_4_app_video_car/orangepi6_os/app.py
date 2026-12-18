@@ -1,5 +1,7 @@
 import os
 import shutil
+import json
+import urllib.request
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
@@ -23,6 +25,18 @@ class ThresholdPayload(BaseModel):
 
 class VideoUrlPayload(BaseModel):
     url: str
+
+
+class SeekPayload(BaseModel):
+    ratio: float
+
+
+class SeekDeltaPayload(BaseModel):
+    delta_s: float
+
+
+class SpeedPayload(BaseModel):
+    speed: float
 
 
 @asynccontextmanager
@@ -114,6 +128,33 @@ def set_thresholds(payload: ThresholdPayload):
 def toggle_video_pause():
     paused = source_mgr.toggle_pause()
     return {"paused": paused}
+
+
+@app.post("/video/seek")
+def seek_video(payload: SeekPayload):
+    source_mgr.seek_video(payload.ratio)
+    return {"ok": True, "ratio": payload.ratio}
+
+
+@app.post("/video/seek_delta")
+def seek_video_delta(payload: SeekDeltaPayload):
+    source_mgr.seek_delta(payload.delta_s)
+    return {"ok": True, "delta_s": payload.delta_s}
+
+
+@app.post("/video/speed")
+def set_video_speed(payload: SpeedPayload):
+    source_mgr.set_speed(payload.speed)
+    return {"ok": True, "speed": source_mgr.video.playback_speed}
+
+
+@app.get("/pc_videos")
+def list_pc_videos():
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8090/list", timeout=1.2) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return {"files": []}
 
 
 @app.post("/video_url")

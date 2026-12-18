@@ -34,3 +34,25 @@ cd d:\A_HackerBasic\All_projects\Embbeded\Mixing\proj_4_app_video_car
 python .\stream_pc_video.py
 
 (Nếu Windows Firewall hỏi quyền cho Python trên mạng Private thì bấm Allow nhé). Xong mở http://192.168.1.11:8000 trên PC hoặc iPad là thấy video 412 MB chạy trực tiếp qua NPU luôn!
+
+
+# ---
+ping orangepi6.local
+
+ssh root@192.168.1.7
+
+# ---
+Đã đổi IP trong stream_pc_video.py sang 192.168.1.7 luôn rồi nhé!
+
+Chạy 2 cửa sổ PowerShell:
+
+Cửa sổ 1 (Orange Pi 6):
+powershell
+cd d:\A_HackerBasic\All_projects\Embbeded\Mixing\proj_4_app_video_car\orangepi6_os
+.\deploy.ps1 -Run
+Cửa sổ 2 (Stream video từ PC sang Orange Pi 6):
+powershell
+cd d:\A_HackerBasic\All_projects\Embbeded\Mixing\proj_4_app_video_car
+python .\stream_pc_video.py
+
+Rồi mở http://192.168.1.7:8000 trên PC hoặc iPad!
